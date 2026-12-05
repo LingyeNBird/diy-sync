@@ -152,7 +152,8 @@ type ListResult struct {
 const (
 	ReqRead    = "read"
 	ReqDelete  = "delete"
-	ReqList    = "list" // the panel browses the client's folders to create a binding
+	ReqList    = "list"  // the panel browses the client's folders to create a binding
+	ReqMkdir   = "mkdir" // create a folder (Path) while picking a binding's local folder
 	ReqBind    = "bind"
 	ReqUnbind  = "unbind"  // stop syncing Folder on this client (files stay)
 	ReqTrash   = "trash"   // list the kept versions of every binding

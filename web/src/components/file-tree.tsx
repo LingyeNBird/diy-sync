@@ -28,7 +28,9 @@ type FileTreeProps = {
   selected?: string
   onSelect: (n: AnnotatedNode) => void
   renderActions?: (n: AnnotatedNode) => React.ReactNode
-  wslLabel: string
+  /** Filter controls shown in the name and status column headers. */
+  nameFilter?: React.ReactNode
+  statusFilter?: React.ReactNode
 }
 
 const codeExt = /\.(go|ts|tsx|js|py|rs|sh|ps1|lua|json|ya?ml|toml)$/
@@ -50,7 +52,7 @@ function FileIcon({ node, open }: { node: AnnotatedNode; open: boolean }) {
   return <File className={cn(cls, 'text-muted-foreground')} />
 }
 
-const cols = 'grid-cols-[minmax(0,1fr)_8.5rem_9.5rem_9.5rem_2.25rem]'
+const cols = 'grid-cols-[minmax(0,1fr)_8.5rem_7rem_7rem_2.25rem]'
 
 export function FileTree({
   nodes,
@@ -59,7 +61,8 @@ export function FileTree({
   selected,
   onSelect,
   renderActions,
-  wslLabel,
+  nameFilter,
+  statusFilter,
 }: FileTreeProps) {
   const { t } = useTranslation()
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
@@ -123,10 +126,16 @@ export function FileTree({
           cols
         )}
       >
-        <span>{t('tree.name')}</span>
-        <span>{t('tree.status')}</span>
-        <span>{t('common.windows')}</span>
-        <span className='truncate'>{wslLabel}</span>
+        <span className='flex min-w-0 items-center gap-1'>
+          {t('tree.name')}
+          {nameFilter}
+        </span>
+        <span className='flex items-center gap-1'>
+          {t('tree.status')}
+          {statusFilter}
+        </span>
+        <span>{t('connection.size')}</span>
+        <span>{t('connection.modified')}</span>
         <span />
       </div>
       <div ref={parentRef} className='min-h-0 flex-1 overflow-auto'>
@@ -181,8 +190,8 @@ export function FileTree({
                 <div>
                   <StatusBadge status={node.status} />
                 </div>
-                <SideCell meta={node.win} isDir={isDir} count={node.counts.win} />
-                <SideCell meta={node.wsl} isDir={isDir} count={node.counts.wsl} />
+                <SizeCell node={node} />
+                <ModifiedCell node={node} />
                 <div className='flex justify-end' onClick={(e) => e.stopPropagation()}>
                   {renderActions?.(node) ?? (
                     <Button variant='ghost' size='icon' className='size-7'>
@@ -202,30 +211,40 @@ export function FileTree({
   )
 }
 
-function SideCell({
-  meta,
-  isDir,
-  count,
-}: {
-  meta?: { size: number; mtime: string }
-  isDir: boolean
-  count: number
-}) {
-  if (!meta) return <span className='text-xs text-muted-foreground/60'>—</span>
-  if (isDir) return <DirCount count={count} />
-  return (
-    <span className='flex min-w-0 flex-col text-xs leading-tight tabular-nums'>
-      <span>{formatBytes(meta.size)}</span>
-      <span className='truncate text-muted-foreground'>{ago(meta.mtime)}</span>
-    </span>
-  )
+// One value when both sides agree; both, Windows first, when they differ.
+// Folders show nothing here: their file count is beside the name.
+function SizeCell({ node }: { node: AnnotatedNode }) {
+  const { t } = useTranslation()
+  if (node.kind === 'dir') return <span />
+  const { win, wsl } = node
+  if (!win && !wsl) return <span className='text-xs text-muted-foreground/60'>—</span>
+  if (win && wsl && win.size !== wsl.size)
+    return (
+      <span
+        className='truncate text-xs tabular-nums'
+        title={`${t('common.windows')} ${formatBytes(win.size)} · ${t('common.wsl')} ${formatBytes(wsl.size)}`}
+      >
+        {formatBytes(win.size)} / {formatBytes(wsl.size)}
+      </span>
+    )
+  return <span className='text-xs tabular-nums'>{formatBytes((win ?? wsl)!.size)}</span>
 }
 
-function DirCount({ count }: { count: number }) {
+// The newer of the two sides.
+function ModifiedCell({ node }: { node: AnnotatedNode }) {
   const { t } = useTranslation()
+  if (node.kind === 'dir') return <span />
+  const { win, wsl } = node
+  const times = [win?.mtime, wsl?.mtime].filter((x): x is string => !!x)
+  if (!times.length) return <span className='text-xs text-muted-foreground/60'>—</span>
+  const newest = times.reduce((a, b) => (Date.parse(a) >= Date.parse(b) ? a : b))
+  const title =
+    win && wsl
+      ? `${t('common.windows')} ${ago(win.mtime)} · ${t('common.wsl')} ${ago(wsl.mtime)}`
+      : undefined
   return (
-    <span className='text-xs text-muted-foreground tabular-nums'>
-      {t('common.files', { count })}
+    <span className='truncate text-xs text-muted-foreground' title={title}>
+      {ago(newest)}
     </span>
   )
 }

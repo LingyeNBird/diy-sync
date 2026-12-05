@@ -9,6 +9,7 @@ import {
   FolderPlus,
   GitCompareArrows,
   Link2Off,
+  ListFilter,
   ListMinus,
   ListPlus,
   MoreHorizontal,
@@ -18,6 +19,7 @@ import {
   Trash2,
   Undo2,
   Unplug,
+  X,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -41,6 +43,7 @@ import {
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
@@ -50,6 +53,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { FileTree } from '@/components/file-tree'
 import { PageShell } from '@/components/page-shell'
@@ -115,9 +119,18 @@ export function ConnectionDetail({ connectionId }: { connectionId: string }) {
             </Button>
           )}
           <RenameDialog conn={conn} />
-          <Button variant='outline' size='sm' className='text-destructive' onClick={() => setRevoke(true)}>
-            <Unplug /> {t('common.revoke')}
-          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant='outline' size='sm' className='size-8 p-0' aria-label={t('connection.more')}>
+                <MoreHorizontal />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align='end'>
+              <DropdownMenuItem variant='destructive' onClick={() => setRevoke(true)}>
+                <Unplug /> {t('common.revoke')}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </>
       }
     >
@@ -130,13 +143,17 @@ export function ConnectionDetail({ connectionId }: { connectionId: string }) {
           </code>
         </div>
       )}
-      {binding && bindingFolder && (
-        <div className='space-y-1.5'>
-          <div className='flex flex-wrap items-center gap-2'>
+      {binding ? (
+        <BindingView
+          key={binding.id}
+          binding={binding}
+          folder={folders.find((f) => f.id === binding.folderId)!}
+          conn={conn}
+          selector={
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant='outline' size='sm' className='max-w-full font-medium'>
-                  <span className='truncate'>{bindingFolder.name}</span>
+                  <span className='truncate'>{bindingFolder?.name ?? binding.folderId}</span>
                   <ChevronsUpDown className='text-muted-foreground' />
                 </Button>
               </DropdownMenuTrigger>
@@ -156,57 +173,41 @@ export function ConnectionDetail({ connectionId }: { connectionId: string }) {
                 </DropdownMenuRadioGroup>
               </DropdownMenuContent>
             </DropdownMenu>
-            <Button variant='outline' size='sm' asChild>
-              <Link to='/browse' search={{ connection: conn.id, binding: binding.id }}>
-                <Columns2 /> {t('connection.openBrowser')}
-              </Link>
-            </Button>
-            <NewBindingDialog
-              connection={conn}
-              trigger={
-                <Button variant='ghost' size='sm'>
-                  <Plus /> {t('connection.newBinding')}
-                </Button>
-              }
-            />
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant='ghost' size='sm' className='size-8 p-0' aria-label={t('connection.bindingMore')}>
-                  <MoreHorizontal />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align='start'>
-                <DropdownMenuItem variant='destructive' disabled={!conn.online} onClick={() => setUnbinding('confirm')}>
-                  <Link2Off /> {t('connection.unbind')}
-                </DropdownMenuItem>
-                {!conn.online && (
-                  <DropdownMenuLabel className='max-w-64 text-xs font-normal text-muted-foreground'>
-                    {t('connection.unbindOffline')}
-                  </DropdownMenuLabel>
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-          <div className='flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground'>
-            <span>{t('connection.mWindows')}</span>
-            <span className='min-w-0 truncate font-mono' title={bindingFolder.winPath}>
-              {bindingFolder.winPath}
-            </span>
-            <span aria-hidden>↔</span>
-            <span>{t('connection.mWsl')}</span>
-            <span className='min-w-0 truncate font-mono' title={binding.localPath}>
-              {binding.localPath}
-            </span>
-          </div>
-        </div>
-      )}
-
-      {binding ? (
-        <BindingView
-          key={binding.id}
-          binding={binding}
-          folder={folders.find((f) => f.id === binding.folderId)!}
-          conn={conn}
+          }
+          actions={
+            <>
+              <Button variant='outline' size='sm' asChild>
+                <Link to='/browse' search={{ connection: conn.id, binding: binding.id }}>
+                  <Columns2 /> {t('connection.openBrowser')}
+                </Link>
+              </Button>
+              <NewBindingDialog
+                connection={conn}
+                trigger={
+                  <Button variant='ghost' size='sm'>
+                    <Plus /> {t('connection.newBinding')}
+                  </Button>
+                }
+              />
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant='ghost' size='sm' className='size-8 p-0' aria-label={t('connection.bindingMore')}>
+                    <MoreHorizontal />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align='start'>
+                  <DropdownMenuItem variant='destructive' disabled={!conn.online} onClick={() => setUnbinding('confirm')}>
+                    <Link2Off /> {t('connection.unbind')}
+                  </DropdownMenuItem>
+                  {!conn.online && (
+                    <DropdownMenuLabel className='max-w-64 text-xs font-normal text-muted-foreground'>
+                      {t('connection.unbindOffline')}
+                    </DropdownMenuLabel>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </>
+          }
         />
       ) : (
         <div className='flex flex-1 flex-col items-center justify-center gap-3 rounded-lg border border-dashed text-muted-foreground'>
@@ -258,10 +259,11 @@ export function ConnectionDetail({ connectionId }: { connectionId: string }) {
   )
 }
 
+// What needs attention first.
 const filterable: ItemStatus[] = [
-  'synced',
-  'syncing',
   'conflict',
+  'syncing',
+  'synced',
   'excluded',
   'private-win',
   'private-wsl',
@@ -309,7 +311,19 @@ export function findNode(nodes: AnnotatedNode[], path: string): AnnotatedNode | 
   return undefined
 }
 
-function BindingView({ binding, folder, conn }: { binding: Binding; folder: SyncFolder; conn: Connection }) {
+function BindingView({
+  binding,
+  folder,
+  conn,
+  selector,
+  actions: bindingActions,
+}: {
+  binding: Binding
+  folder: SyncFolder
+  conn: Connection
+  selector: React.ReactNode
+  actions: React.ReactNode
+}) {
   const { t } = useTranslation()
   const [query, setQuery] = usePageState(`conn/${binding.id}/query`, '')
   const [statuses, setStatuses] = usePageState<Set<ItemStatus>>(`conn/${binding.id}/statuses`, () => new Set())
@@ -318,82 +332,47 @@ function BindingView({ binding, folder, conn }: { binding: Binding; folder: Sync
   const { actions, dialog } = useItemActions(folder, conn)
   const current = selected ? findNode(nodes, selected) : undefined
 
-  const toggleStatus = (s: ItemStatus) =>
-    setStatuses((prev) => {
-      const next = new Set(prev)
-      if (next.has(s)) next.delete(s)
-      else next.add(s)
-      return next
-    })
+  // Files per status, for the counts on the status filter.
+  const counts = useMemo(() => {
+    const c = new Map<ItemStatus, number>()
+    const walk = (n: AnnotatedNode) => {
+      if (n.children) return n.children.forEach(walk)
+      c.set(n.status, (c.get(n.status) ?? 0) + 1)
+    }
+    nodes.forEach(walk)
+    return { of: (s: ItemStatus) => c.get(s) ?? 0 }
+  }, [nodes])
 
   const ruleCount = folder.rules.filter((r) => r.trim() && !r.trim().startsWith('#')).length
 
   return (
     <div className='flex min-h-0 flex-1 flex-col gap-4'>
-      <div className='grid grid-cols-2 gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-3 xl:grid-cols-6'>
-        <Metric label={t('connection.mWindows')} value={totals.win} />
-        <Metric label={t('connection.mWsl')} value={totals.wsl} />
-        <Metric label={t('connection.mInScope')} value={totals.inScope} sub={t('common.rules', { count: ruleCount })} />
-        <Metric
-          label={t('connection.mSyncing')}
-          value={totals.syncing}
-          sub={conn.online ? (totals.syncing ? t('connection.mPending') : t('syncState.idle')) : t('syncState.offline')}
-        />
-        <Metric
-          label={t('connection.mConflicts')}
-          value={totals.conflicts}
-          tone={totals.conflicts ? 'amber' : undefined}
-          sub={
-            totals.conflicts ? (
-              <Link to='/conflicts' className='underline underline-offset-2'>
-                {t('common.resolve')}
-              </Link>
-            ) : (
-              t('common.none')
-            )
-          }
-        />
-        <Metric
-          label={t('connection.mExcluded')}
-          value={totals.excluded}
-          tone={totals.excluded ? 'rose' : undefined}
-          sub={t('connection.mNeverSynced')}
-        />
-      </div>
-
-      <div className='flex flex-wrap items-center gap-2'>
-        <div className='relative w-full sm:w-72'>
-          <Search className='absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground' />
-          <Input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={t('connection.filter')}
-            className='h-8 ps-8'
-          />
+      <div className='space-y-1.5'>
+        <div className='flex flex-wrap items-center gap-x-3 gap-y-2'>
+          {selector}
+          <BindingHealth conn={conn} folder={folder} conflicts={totals.conflicts} syncing={totals.syncing} />
+          <div className='ms-auto flex items-center gap-2'>{bindingActions}</div>
         </div>
-        <div className='flex flex-wrap gap-1.5'>
-          {filterable.map((s) => {
-            const on = statuses.has(s)
-            return (
-              <button
-                key={s}
-                type='button'
-                onClick={() => toggleStatus(s)}
-                className={cn(
-                  'inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs transition-colors',
-                  on ? 'border-foreground/30 bg-accent text-foreground' : 'text-muted-foreground hover:bg-muted'
-                )}
-              >
-                <span className={cn('size-2 rounded-full', statusMeta[s].dot)} />
-                {t(`status.${s}.label`)}
-              </button>
-            )
-          })}
-          {statuses.size > 0 && (
-            <Button variant='ghost' size='sm' className='h-7' onClick={() => setStatuses(new Set())}>
-              {t('common.clear')}
-            </Button>
-          )}
+        <div className='flex min-w-0 items-center gap-x-2 text-xs whitespace-nowrap text-muted-foreground'>
+          <span>{t('connection.mWindows')}</span>
+          <span className='min-w-0 truncate font-mono' title={folder.winPath}>
+            {folder.winPath}
+          </span>
+          <span>({t('common.files', { count: totals.win })})</span>
+          <span aria-hidden>↔</span>
+          <span>{t('connection.mWsl')}</span>
+          <span className='min-w-0 truncate font-mono' title={binding.localPath}>
+            {binding.localPath}
+          </span>
+          <span>({t('common.files', { count: totals.wsl })})</span>
+          <span aria-hidden>·</span>
+          <Link
+            to='/folders/$folderId'
+            params={{ folderId: folder.id }}
+            className='underline underline-offset-2 hover:text-foreground'
+          >
+            {t('common.rules', { count: ruleCount })}
+          </Link>
         </div>
       </div>
 
@@ -404,50 +383,179 @@ function BindingView({ binding, folder, conn }: { binding: Binding; folder: Sync
           statuses={statuses}
           selected={current?.path}
           onSelect={(n) => setSelected(n.path)}
-          wslLabel={conn.name}
           renderActions={(n) => <RowMenu node={n} actions={actions} />}
+          nameFilter={<NameFilter query={query} onChange={setQuery} />}
+          statusFilter={<StatusFilter statuses={statuses} onChange={setStatuses} count={counts.of} />}
         />
-        <aside className='hidden w-80 shrink-0 overflow-y-auto rounded-lg border bg-card xl:block'>
-          {current ? (
-            <ItemDetails node={current} conn={conn} folder={folder} actions={actions} />
-          ) : (
-            <div className='flex h-full items-center justify-center p-6 text-center text-sm text-muted-foreground'>
-              {t('connection.selectHint')}
+        {current && (
+          <aside className='relative hidden w-80 shrink-0 overflow-y-auto rounded-lg border bg-card xl:block'>
+            <Button
+              variant='ghost'
+              size='icon'
+              className='absolute end-2 top-2 size-7'
+              aria-label={t('common.close')}
+              onClick={() => setSelected(undefined)}
+            >
+              <X />
+            </Button>
+            <div className='[&>div>div:first-child]:pe-8'>
+              <ItemDetails node={current} conn={conn} folder={folder} actions={actions} />
             </div>
-          )}
-        </aside>
+          </aside>
+        )}
       </div>
-
       {dialog}
     </div>
   )
 }
 
-function Metric({
-  label,
-  value,
-  sub,
-  tone,
-}: {
-  label: string
-  value: number
-  sub?: React.ReactNode
-  tone?: 'amber' | 'rose'
-}) {
+const headerButton = (active: boolean) =>
+  cn('size-6 text-xs text-muted-foreground', active && 'bg-accent text-foreground')
+
+// Path filter, opened from the name column header.
+function NameFilter({ query, onChange }: { query: string; onChange: (q: string) => void }) {
+  const { t } = useTranslation()
+  const active = query.trim() !== ''
   return (
-    <div className='min-w-0 bg-card px-4 py-3'>
-      <div className='truncate text-xs text-muted-foreground'>{label}</div>
-      <div
-        className={cn(
-          'text-xl font-semibold tabular-nums',
-          tone === 'amber' && 'text-amber-600 dark:text-amber-400',
-          tone === 'rose' && 'text-rose-600 dark:text-rose-400'
+    <>
+      <Popover>
+        <PopoverTrigger asChild>
+          <Button variant='ghost' size='icon' className={headerButton(active)} aria-label={t('connection.filter')}>
+            <Search className='size-3.5' />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent align='start' className='w-72 p-2'>
+          <Input
+            value={query}
+            onChange={(e) => onChange(e.target.value)}
+            placeholder={t('connection.filter')}
+            className='h-8'
+            autoFocus
+          />
+        </PopoverContent>
+      </Popover>
+      {active && (
+        <span className='inline-flex min-w-0 items-center gap-0.5 rounded bg-accent ps-1.5 font-normal text-foreground'>
+          <span className='truncate'>{query}</span>
+          <button
+            type='button'
+            className='rounded p-0.5 hover:bg-muted'
+            aria-label={t('common.clear')}
+            onClick={() => onChange('')}
+          >
+            <X className='size-3' />
+          </button>
+        </span>
+      )}
+    </>
+  )
+}
+
+// Status filter, opened from the status column header. Several can be picked.
+function StatusFilter({
+  statuses,
+  onChange,
+  count,
+}: {
+  statuses: Set<ItemStatus>
+  onChange: (s: Set<ItemStatus>) => void
+  count: (s: ItemStatus) => number
+}) {
+  const { t } = useTranslation()
+  const toggle = (s: ItemStatus) => {
+    const next = new Set(statuses)
+    if (next.has(s)) next.delete(s)
+    else next.add(s)
+    onChange(next)
+  }
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant='ghost'
+          size='icon'
+          className={cn(headerButton(statuses.size > 0), statuses.size > 0 && 'w-auto gap-1 px-1.5')}
+          aria-label={t('tree.filterStatus')}
+        >
+          <ListFilter className='size-3.5' />
+          {statuses.size > 0 && <span className='tabular-nums'>{statuses.size}</span>}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align='start' className='w-52'>
+        {filterable.map((s) => {
+          const n = count(s)
+          return (
+            <DropdownMenuCheckboxItem
+              key={s}
+              checked={statuses.has(s)}
+              onCheckedChange={() => toggle(s)}
+              onSelect={(e) => e.preventDefault()}
+              title={t(`status.${s}.hint`)}
+            >
+              <span className={cn('size-2 rounded-full', statusMeta[s].dot)} />
+              {t(`status.${s}.label`)}
+              <span
+                className={cn(
+                  'ms-auto text-xs tabular-nums',
+                  s === 'conflict' && n > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground'
+                )}
+              >
+                {formatCount(n)}
+              </span>
+            </DropdownMenuCheckboxItem>
+          )
+        })}
+        {statuses.size > 0 && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={() => onChange(new Set())}>{t('common.clear')}</DropdownMenuItem>
+          </>
         )}
-      >
-        {formatCount(value)}
-      </div>
-      {sub != null && <div className='truncate text-xs text-muted-foreground'>{sub}</div>}
-    </div>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+// One line on how the binding is doing, most urgent state first.
+function BindingHealth({
+  conn,
+  folder,
+  conflicts,
+  syncing,
+}: {
+  conn: Connection
+  folder: SyncFolder
+  conflicts: number
+  syncing: number
+}) {
+  const { t } = useTranslation()
+  let dot = 'bg-emerald-500'
+  let text: React.ReactNode = t('syncState.idle')
+  if (!conn.online) {
+    dot = 'bg-zinc-400'
+    text = t('syncState.offline')
+  } else if (conflicts) {
+    dot = 'bg-amber-500'
+    text = (
+      <>
+        <span className='text-amber-700 dark:text-amber-400'>{t('dashboard.conflictsWaiting', { count: conflicts })}</span>
+        <Link to='/conflicts' className='underline underline-offset-2 hover:text-foreground'>
+          {t('common.resolve')}
+        </Link>
+      </>
+    )
+  } else if (folder.paused) {
+    dot = 'bg-zinc-400'
+    text = t('syncState.paused')
+  } else if (syncing) {
+    dot = 'bg-sky-500'
+    text = t('connection.pendingCount', { count: syncing })
+  }
+  return (
+    <span className='inline-flex items-center gap-2 text-sm text-muted-foreground'>
+      <span className={cn('size-2 shrink-0 rounded-full', dot)} />
+      {text}
+    </span>
   )
 }
 

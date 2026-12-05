@@ -142,6 +142,7 @@ func (s *Server) PanelHandler() http.Handler {
 	mux.HandleFunc("POST /api/conflicts/resolve", authed(s.apiResolve))
 	mux.HandleFunc("POST /api/delete", authed(s.apiDelete))
 	mux.HandleFunc("GET /api/connections/{id}/dirs", authed(s.apiDirs))
+	mux.HandleFunc("POST /api/connections/{id}/dirs", authed(s.apiMkdir))
 	mux.HandleFunc("POST /api/pair/approve", authed(s.apiPairApprove))
 	mux.HandleFunc("POST /api/pair/deny", authed(s.apiPairDeny))
 	mux.HandleFunc("POST /api/connections/{id}/revoke", authed(s.apiRevoke))
@@ -833,6 +834,35 @@ func (s *Server) apiDirs(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(a.body)
+}
+
+// apiMkdir asks a client to create a folder (Name inside Path) while the
+// admin picks a binding's local folder. Answers the new folder's path.
+func (s *Server) apiMkdir(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Path string `json:"path"`
+		Name string `json:"name"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	name := strings.TrimSpace(req.Name)
+	if name == "" || name == "." || name == ".." || len(name) > 255 || strings.ContainsAny(name, "/\\\x00") {
+		writeErr(w, http.StatusBadRequest, errors.New("invalid folder name"))
+		return
+	}
+	if !path.IsAbs(req.Path) {
+		writeErr(w, http.StatusBadRequest, errors.New("path must be absolute"))
+		return
+	}
+	full := path.Join(req.Path, name)
+	if _, err := s.broker.ask(r.Context(), r.PathValue("id"), protocol.Request{Kind: protocol.ReqMkdir, Path: full}); err != nil {
+		writeErr(w, http.StatusBadGateway, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	_ = json.NewEncoder(w).Encode(map[string]string{"path": full})
 }
 
 // apiBind asks a client to bind a local folder to a sync folder.

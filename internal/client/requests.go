@@ -64,6 +64,8 @@ func (c *Client) answer(ctx context.Context, r protocol.Request) {
 			var err error
 			body, err = c.list(r.Path)
 			return err
+		case protocol.ReqMkdir:
+			return c.mkdir(r.Path)
 		case protocol.ReqBind:
 			return c.bind(r.Folder, r.Path)
 		case protocol.ReqUnbind:
@@ -157,6 +159,32 @@ func (c *Client) list(p string) ([]byte, error) {
 	}
 	sort.Strings(res.Dirs)
 	return json.Marshal(res)
+}
+
+// mkdir creates one folder inside the allowed root. The parent must resolve
+// inside the root too, so a symlink can't send the new folder elsewhere.
+func (c *Client) mkdir(p string) error {
+	p, err := c.allowed(p)
+	if err != nil {
+		return err
+	}
+	root, _ := c.allowed("")
+	if p == root {
+		return fmt.Errorf("%s already exists", p)
+	}
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return err
+	}
+	parent, err := filepath.EvalSymlinks(filepath.Dir(p))
+	if err != nil {
+		return err
+	}
+	rel, err := filepath.Rel(realRoot, parent)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return fmt.Errorf("%s is outside %s", p, root)
+	}
+	return os.Mkdir(filepath.Join(parent, filepath.Base(p)), 0o755)
 }
 
 func (c *Client) bind(folder, p string) error {

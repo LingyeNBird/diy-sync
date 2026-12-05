@@ -278,6 +278,30 @@ func TestPanelBrowseAndBind(t *testing.T) {
 	if code, _, _ := p.call("GET", "/api/connections/"+dev+"/dirs?path=/etc", nil, nil); code != 502 {
 		t.Fatalf("listing outside the root should fail, got %d", code)
 	}
+	// Creating a folder while picking: inside the root only, plain names only.
+	var made struct{ Path string }
+	if code, _, b := p.call("POST", "/api/connections/"+dev+"/dirs", map[string]string{"path": home, "name": "fresh"}, &made); code != 201 || made.Path != filepath.Join(home, "fresh") {
+		t.Fatalf("mkdir: %d %+v %s", code, made, b)
+	}
+	if fi, err := os.Stat(filepath.Join(home, "fresh")); err != nil || !fi.IsDir() {
+		t.Fatalf("mkdir didn't create the folder: %v", err)
+	}
+	for _, name := range []string{"", "..", "a/b"} {
+		if code, _, _ := p.call("POST", "/api/connections/"+dev+"/dirs", map[string]string{"path": home, "name": name}, nil); code != 400 {
+			t.Fatalf("mkdir %q should be refused, got %d", name, code)
+		}
+	}
+	if code, _, _ := p.call("POST", "/api/connections/"+dev+"/dirs", map[string]string{"path": "/tmp", "name": "x"}, nil); code != 502 {
+		t.Fatalf("mkdir outside the root should fail, got %d", code)
+	}
+	os.Symlink(t.TempDir(), filepath.Join(home, "out"))
+	if code, _, _ := p.call("POST", "/api/connections/"+dev+"/dirs", map[string]string{"path": filepath.Join(home, "out"), "name": "x"}, nil); code != 502 {
+		t.Fatalf("mkdir through a symlink out of the root should fail, got %d", code)
+	}
+	ls.Dirs = nil
+	if code, _, b := p.call("GET", "/api/connections/"+dev+"/dirs?path=", nil, &ls); code != 200 || len(ls.Dirs) != 2 {
+		t.Fatalf("list after mkdir: %d %+v %s", code, ls, b)
+	}
 	target := filepath.Join(home, "code", "proj")
 	if code, _, b := p.call("POST", "/api/connections/"+dev+"/bindings", map[string]string{"folder": "other", "path": target}, nil); code != 204 {
 		t.Fatalf("bind: %d %s", code, b)
