@@ -141,7 +141,7 @@ export function FileTree({
       <div ref={parentRef} className='min-h-0 flex-1 overflow-auto'>
         {rows.length === 0 && (
           <div className='p-10 text-center text-sm text-muted-foreground'>
-            {t('tree.nothing')}
+            {filtering ? t('tree.nothing') : t('tree.emptyFolder')}
           </div>
         )}
         <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>

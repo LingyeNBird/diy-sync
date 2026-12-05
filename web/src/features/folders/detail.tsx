@@ -1,6 +1,6 @@
 import { useDeferredValue, useEffect, useMemo, useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { ChevronRight, FolderSync, RotateCcw, Save, Undo2 } from 'lucide-react'
+import { ChevronRight, FolderSync, FolderX, Link2, Plus, RotateCcw, Save, Undo2 } from 'lucide-react'
 import type { editor as MonacoEditor } from 'monaco-editor'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils'
 import { usePageState } from '@/lib/page-state'
 import { ago, formatBytes, formatCount } from '@/lib/format'
 import { previewMatches } from '@/lib/status'
-import type { SyncFolder } from '@/lib/types'
+import type { Connection, SyncFolder } from '@/lib/types'
 import { api } from '@/api/client'
 import { useTree, useData } from '@/api/data'
 import { Badge } from '@/components/ui/badge'
@@ -24,10 +24,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { CodeEditor } from '@/components/code-editor'
 import { PageShell } from '@/components/page-shell'
 import { OnlineDot, SyncState } from '@/components/status'
+import { NewBindingDialog } from '@/features/connections/new-binding-dialog'
 
 export function FolderDetail({ folderId }: { folderId: string }) {
   const { t } = useTranslation()
-  const { folders, conflicts } = useData()
+  const { folders, conflicts, bindings } = useData()
   const folder = folders.find((f) => f.id === folderId)
   const [tab, setTab] = usePageState(`folder/${folderId}/tab`, 'rules')
   if (!folder) return <div className='p-10'>{t('common.unknownFolder')}</div>
@@ -55,7 +56,10 @@ export function FolderDetail({ folderId }: { folderId: string }) {
           <span>
             {t('common.files', { count: folder.fileCount })} · {formatBytes(folder.totalBytes)}
           </span>
-          <SyncState state={kc ? 'conflict' : folder.state} className='text-xs' />
+          <SyncState
+            state={!bindings.some((b) => b.folderId === folder.id) ? 'unbound' : kc ? 'conflict' : folder.state}
+            className='text-xs'
+          />
         </span>
       }
     >
@@ -98,9 +102,10 @@ function RulesEditor({ folder }: { folder: SyncFolder }) {
   const deferred = useDeferredValue(text)
   const lines = useMemo(() => deferred.split('\n'), [deferred])
   const firstBinding = bindings.find((b) => b.folderId === folder.id)
-  // Live preview runs on the first binding's tree (both sides' items).
+  // Live preview runs on the first binding's tree (both sides' items), or on
+  // the Windows side alone while the folder has no binding.
   const { data: liveTree } = useTree(folder.id, firstBinding?.connectionId ?? '')
-  const tree = useMemo(() => (firstBinding ? (liveTree ?? []) : []), [firstBinding, liveTree])
+  const tree = useMemo(() => liveTree ?? [], [liveTree])
   const preview = useMemo(() => previewMatches(tree, lines, 400), [tree, lines])
   const dirty = text !== saved
 
@@ -285,6 +290,33 @@ function Bindings({ folder }: { folder: SyncFolder }) {
   const { t } = useTranslation()
   const { connections, bindings } = useData()
   const bs = bindings.filter((b) => b.folderId === folder.id)
+  const unbound = connections.filter((c) => !bs.some((b) => b.connectionId === c.id))
+  const bindTo = (c: Connection, trigger: React.ReactNode) => (
+    <NewBindingDialog key={c.id} connection={c} folder={folder.id} trigger={trigger} />
+  )
+  if (bs.length === 0)
+    return (
+      <div className='flex flex-col items-center gap-3 rounded-lg border border-dashed p-10 text-center'>
+        <FolderX className='size-8 text-muted-foreground' />
+        <div className='font-medium'>{t('syncState.unbound')}</div>
+        <p className='max-w-md text-sm text-muted-foreground'>{t('dashboard.unboundText')}</p>
+        <div className='flex flex-wrap justify-center gap-2'>
+          {connections.map((c) =>
+            bindTo(
+              c,
+              <Button variant='outline'>
+                <Link2 /> {t('folder.bindTo', { name: c.name })}
+              </Button>
+            )
+          )}
+          {connections.length === 0 && (
+            <Button asChild>
+              <Link to='/pair'>{t('connections.pairButton')}</Link>
+            </Button>
+          )}
+        </div>
+      </div>
+    )
   return (
     <div className='grid gap-3 md:grid-cols-2'>
       {bs.map((b) => {
@@ -307,6 +339,17 @@ function Bindings({ folder }: { folder: SyncFolder }) {
           </Link>
         )
       })}
+      {unbound.map((c) =>
+        bindTo(
+          c,
+          <button
+            type='button'
+            className='flex items-center justify-center gap-2 rounded-lg border border-dashed p-4 text-sm text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground'
+          >
+            <Plus className='size-4' /> {t('folder.bindTo', { name: c.name })}
+          </button>
+        )
+      )}
     </div>
   )
 }

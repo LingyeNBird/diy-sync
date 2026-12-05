@@ -6,12 +6,18 @@ import {
   ArrowDown,
   ArrowRight,
   ArrowUp,
+  CheckCircle2,
   FolderSync,
+  FolderX,
   GitCompareArrows,
-  MonitorSmartphone,
+  PauseCircle,
+  RefreshCw,
   ShieldCheck,
+  Unplug,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { cn } from '@/lib/utils'
+import { remember } from '@/lib/page-state'
 import { ago, clock, formatBytes, formatCount, formatRate } from '@/lib/format'
 import { rates as rateHistory, type RatePoint, useData } from '@/api/data'
 import { Badge } from '@/components/ui/badge'
@@ -23,10 +29,86 @@ import { ActivityIcon, EventText } from '@/features/activity/activity-icon'
 
 export function Dashboard() {
   const { t } = useTranslation()
-  const { folders, connections, conflicts, pairing, activity, bindings } = useData()
+  const { folders, connections, conflicts, pairing, activity, bindings, pause } = useData()
   const rates = useLiveRates()
   const last = rates[rates.length - 1]
   const online = connections.filter((c) => c.online).length
+  const idle = rates.every((p) => p.up === 0 && p.down === 0)
+
+  // Everything that needs the admin, most urgent first.
+  const attention: AttentionItem[] = [
+    ...(conflicts.length
+      ? [
+          {
+            key: 'conflicts',
+            tone: 'amber' as const,
+            icon: GitCompareArrows,
+            title: t('dashboard.conflictsWaiting', { count: conflicts.length }),
+            text: t('dashboard.conflictsWaitingText'),
+            link: <Link to='/conflicts'>{t('common.resolve')}</Link>,
+          },
+        ]
+      : []),
+    ...pairing.map((p) => ({
+      key: `pair-${p.code}`,
+      tone: 'sky' as const,
+      icon: ShieldCheck,
+      title: t('dashboard.wantsToConnect', { host: p.hostname }),
+      text: t('dashboard.pairDetail', { distro: p.distro, address: p.address, code: p.code }),
+      link: <Link to='/pair'>{t('common.review')}</Link>,
+    })),
+    ...connections
+      .filter((c) => !c.online)
+      .map((c) => ({
+        key: `off-${c.id}`,
+        tone: 'muted' as const,
+        icon: Unplug,
+        title: t('dashboard.offline', { name: c.name }),
+        text: t('dashboard.offlineText', { ago: ago(c.lastSeen) }),
+        link: (
+          <Link to='/connections/$connectionId' params={{ connectionId: c.id }}>
+            {t('common.open')}
+          </Link>
+        ),
+      })),
+    ...folders
+      .filter((f) => !bindings.some((b) => b.folderId === f.id))
+      .map((f) => ({
+        key: `unbound-${f.id}`,
+        tone: 'muted' as const,
+        icon: FolderX,
+        title: t('dashboard.unbound', { name: f.name }),
+        text: t('dashboard.unboundText'),
+        link: (
+          <Link
+            to='/folders/$folderId'
+            params={{ folderId: f.id }}
+            onClick={() => remember(`folder/${f.id}/tab`, 'bindings')}
+          >
+            {t('folder.bindAction')}
+          </Link>
+        ),
+      })),
+  ]
+  const syncing = folders.filter((f) => f.state === 'syncing').length
+  const health: { tone: 'emerald' | 'amber' | 'sky' | 'muted'; icon: React.ElementType; title: string; text: string } =
+    attention.length
+      ? {
+          tone: attention[0].tone === 'amber' ? 'amber' : attention[0].tone === 'sky' ? 'sky' : 'muted',
+          icon: AlertTriangle,
+          title: t('dashboard.needsAttention', { count: attention.length }),
+          text: t('dashboard.needsAttentionText'),
+        }
+      : pause.paused
+        ? { tone: 'muted', icon: PauseCircle, title: t('dashboard.paused'), text: t('dashboard.pausedText') }
+        : syncing
+          ? {
+              tone: 'sky',
+              icon: RefreshCw,
+              title: t('dashboard.syncing'),
+              text: t('dashboard.syncingText', { count: syncing }),
+            }
+          : { tone: 'emerald', icon: CheckCircle2, title: t('dashboard.healthy'), text: t('dashboard.healthyText') }
 
   return (
     <PageShell
@@ -34,92 +116,97 @@ export function Dashboard() {
       description={t('dashboard.description')}
       breadcrumb={t('nav.overview')}
     >
-      {(conflicts.length > 0 || pairing.length > 0) && (
-        <div className='grid gap-3 md:grid-cols-2'>
-          {conflicts.length > 0 && (
-            <Attention
-              icon={GitCompareArrows}
-              tone='amber'
-              title={t('dashboard.conflictsWaiting', { count: conflicts.length })}
-              text={t('dashboard.conflictsWaitingText')}
-              to='/conflicts'
-              action={t('common.resolve')}
-            />
-          )}
-          {pairing.map((p) => (
-            <Attention
-              key={p.code}
-              icon={ShieldCheck}
-              tone='sky'
-              title={t('dashboard.wantsToConnect', { host: p.hostname })}
-              text={t('dashboard.pairDetail', { distro: p.distro, address: p.address, code: p.code })}
-              to='/pair'
-              action={t('common.review')}
-            />
-          ))}
+      <Card className='gap-0 py-0'>
+        <div className='flex items-center gap-4 p-5'>
+          <div className={cn('flex size-10 shrink-0 items-center justify-center rounded-full', toneBg[health.tone])}>
+            <health.icon className='size-5' />
+          </div>
+          <div className='min-w-0'>
+            <div className='font-semibold'>{health.title}</div>
+            <div className='text-sm text-muted-foreground'>{health.text}</div>
+          </div>
         </div>
-      )}
-
-      <div className='grid gap-4 sm:grid-cols-2 xl:grid-cols-4'>
-        <Stat
-          icon={FolderSync}
-          label={t('dashboard.statFolders')}
-          value={folders.length}
-          sub={t('dashboard.filesSize', {
-            files: formatCount(folders.reduce((n, f) => n + f.fileCount, 0)),
-            size: formatBytes(folders.reduce((n, f) => n + f.totalBytes, 0)),
-          })}
-        />
-        <Stat
-          icon={MonitorSmartphone}
-          label={t('dashboard.statConnections')}
-          value={
-            <>
-              {online}
-              <span className='text-base font-normal text-muted-foreground'>
-                {t('dashboard.ofOnline', { total: connections.length })}
+        {attention.length > 0 && (
+          <div className='divide-y border-t'>
+            {attention.map((a) => (
+              <div key={a.key} className='flex items-center gap-3 px-5 py-3'>
+                <a.icon className={cn('size-4 shrink-0', toneText[a.tone])} />
+                <div className='min-w-0 flex-1'>
+                  <div className='text-sm font-medium'>{a.title}</div>
+                  <div className='truncate text-xs text-muted-foreground'>{a.text}</div>
+                </div>
+                <Button size='sm' variant='outline' asChild>
+                  {a.link}
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
+        <div className='grid divide-y border-t sm:grid-cols-3 sm:divide-x sm:divide-y-0'>
+          <Metric
+            label={t('dashboard.statFolders')}
+            value={folders.length}
+            sub={t('dashboard.filesSize', {
+              files: formatCount(folders.reduce((n, f) => n + f.fileCount, 0)),
+              size: formatBytes(folders.reduce((n, f) => n + f.totalBytes, 0)),
+            })}
+          />
+          <Metric
+            label={t('dashboard.statConnections')}
+            value={
+              <>
+                {online}
+                <span className='text-sm font-normal text-muted-foreground'>
+                  {t('dashboard.ofOnline', { total: connections.length })}
+                </span>
+              </>
+            }
+            sub={t('common.bindings', { count: bindings.length })}
+          />
+          <Metric
+            label={t('dashboard.statConflicts')}
+            value={
+              <span className={conflicts.length ? 'text-amber-600 dark:text-amber-400' : undefined}>
+                {conflicts.length}
               </span>
-            </>
-          }
-          sub={t('common.bindings', { count: bindings.length })}
-        />
-        <Stat
-          icon={AlertTriangle}
-          label={t('dashboard.statConflicts')}
-          value={conflicts.length}
-          sub={
-            conflicts.length
-              ? t('dashboard.oldest', { ago: ago(conflicts.map((c) => c.detectedAt).sort()[0]) })
-              : t('dashboard.allClear')
-          }
-          tone={conflicts.length ? 'amber' : undefined}
-        />
-        <Stat
-          icon={ArrowUp}
-          label={t('dashboard.statThroughput')}
-          value={formatRate(last.up + last.down)}
-          sub={
-            <span className='flex flex-col gap-0.5'>
-              <span className='inline-flex items-center gap-0.5'>
-                <ArrowUp className='size-3' /> {t('dashboard.toWsl', { rate: formatRate(last.up) })}
-              </span>
-              <span className='inline-flex items-center gap-0.5'>
-                <ArrowDown className='size-3' /> {t('dashboard.toWindows', { rate: formatRate(last.down) })}
-              </span>
-            </span>
-          }
-        />
-      </div>
+            }
+            sub={
+              conflicts.length
+                ? t('dashboard.oldest', { ago: ago(conflicts.map((c) => c.detectedAt).sort()[0]) })
+                : t('dashboard.allClear')
+            }
+          />
+        </div>
+      </Card>
 
       <div className='grid gap-4 lg:grid-cols-7'>
         <Card className='lg:col-span-4'>
-          <CardHeader>
-            <CardTitle>{t('dashboard.transferRate')}</CardTitle>
-            <CardDescription>{t('dashboard.last5')}</CardDescription>
+          <CardHeader className='flex flex-row items-start justify-between'>
+            <div className='space-y-1.5'>
+              <CardTitle>{t('dashboard.transferRate')}</CardTitle>
+              <CardDescription>{t('dashboard.last5')}</CardDescription>
+            </div>
+            <div className={cn('text-end', idle && 'hidden')}>
+              <div className='text-lg font-semibold tabular-nums'>{formatRate(last.up + last.down)}</div>
+              <div className='flex gap-3 text-xs text-muted-foreground tabular-nums'>
+                <span className='inline-flex items-center gap-0.5'>
+                  <ArrowUp className='size-3' /> {t('dashboard.toWsl', { rate: formatRate(last.up) })}
+                </span>
+                <span className='inline-flex items-center gap-0.5'>
+                  <ArrowDown className='size-3' /> {t('dashboard.toWindows', { rate: formatRate(last.down) })}
+                </span>
+              </div>
+            </div>
           </CardHeader>
-          <CardContent className='h-64 ps-0'>
-            <RateChart data={rates} />
-          </CardContent>
+          {idle ? (
+            <CardContent>
+              <Empty>{t('dashboard.noTransfers')}</Empty>
+            </CardContent>
+          ) : (
+            <CardContent className='h-64 ps-0'>
+              <RateChart data={rates} />
+            </CardContent>
+          )}
         </Card>
 
         <Card className='lg:col-span-3'>
@@ -208,7 +295,7 @@ export function Dashboard() {
                     <div>{t('common.bindings', { count: bs.length })}</div>
                     <div>{t('common.files', { count: f.fileCount })}</div>
                   </div>
-                  <SyncState state={fc ? 'conflict' : f.state} className='w-36 justify-end' />
+                  <SyncState state={!bs.length ? 'unbound' : fc ? 'conflict' : f.state} className='w-36 justify-end' />
                 </Link>
               )
             })}
@@ -228,6 +315,7 @@ export function Dashboard() {
             </Button>
           </CardHeader>
           <CardContent className='space-y-3'>
+            {activity.length === 0 && <Empty>{t('dashboard.noActivity')}</Empty>}
             {activity.slice(0, 7).map((e) => (
               <div key={e.id} className='flex gap-3 text-sm'>
                 <ActivityIcon event={e} />
@@ -247,62 +335,43 @@ export function Dashboard() {
   )
 }
 
-function Stat({
-  icon: Icon,
-  label,
-  value,
-  sub,
-  tone,
-}: {
+type Tone = 'emerald' | 'amber' | 'sky' | 'muted'
+type AttentionItem = {
+  key: string
+  tone: Exclude<Tone, 'emerald'>
   icon: React.ElementType
-  label: string
-  value: React.ReactNode
-  sub: React.ReactNode
-  tone?: 'amber'
-}) {
+  title: string
+  text: string
+  link: React.ReactElement
+}
+
+const toneBg: Record<Tone, string> = {
+  emerald: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
+  amber: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
+  sky: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
+  muted: 'bg-muted text-muted-foreground',
+}
+const toneText: Record<Tone, string> = {
+  emerald: 'text-emerald-500',
+  amber: 'text-amber-500',
+  sky: 'text-sky-500',
+  muted: 'text-muted-foreground',
+}
+
+function Metric({ label, value, sub }: { label: string; value: React.ReactNode; sub: React.ReactNode }) {
   return (
-    <Card className='gap-2'>
-      <CardHeader className='flex flex-row items-center justify-between space-y-0'>
-        <CardTitle className='text-sm font-medium text-muted-foreground'>{label}</CardTitle>
-        <Icon className={tone === 'amber' ? 'size-4 text-amber-500' : 'size-4 text-muted-foreground'} />
-      </CardHeader>
-      <CardContent>
-        <div className='text-2xl font-semibold tabular-nums'>{value}</div>
-        <div className='mt-1 text-xs text-muted-foreground'>{sub}</div>
-      </CardContent>
-    </Card>
+    <div className='px-5 py-4'>
+      <div className='text-xs text-muted-foreground'>{label}</div>
+      <div className='mt-1 text-xl font-semibold tabular-nums'>{value}</div>
+      <div className='mt-0.5 text-xs text-muted-foreground'>{sub}</div>
+    </div>
   )
 }
 
-function Attention({
-  icon: Icon,
-  tone,
-  title,
-  text,
-  to,
-  action,
-}: {
-  icon: React.ElementType
-  tone: 'amber' | 'sky'
-  title: string
-  text: string
-  to: '/conflicts' | '/pair'
-  action: string
-}) {
-  const cls =
-    tone === 'amber'
-      ? 'border-amber-500/30 bg-amber-500/5 [&_svg.lead]:text-amber-500'
-      : 'border-sky-500/30 bg-sky-500/5 [&_svg.lead]:text-sky-500'
+function Empty({ children }: { children: React.ReactNode }) {
   return (
-    <div className={`flex items-center gap-4 rounded-lg border p-4 ${cls}`}>
-      <Icon className='lead size-5 shrink-0' />
-      <div className='min-w-0 flex-1'>
-        <div className='text-sm font-medium'>{title}</div>
-        <div className='truncate text-xs text-muted-foreground'>{text}</div>
-      </div>
-      <Button size='sm' variant='outline' asChild>
-        <Link to={to}>{action}</Link>
-      </Button>
+    <div className='flex h-32 items-center justify-center rounded-lg border border-dashed text-sm text-muted-foreground'>
+      {children}
     </div>
   )
 }

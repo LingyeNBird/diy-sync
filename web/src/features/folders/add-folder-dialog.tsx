@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { ChevronRight, Folder, HardDrive } from 'lucide-react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { ChevronRight, Folder, FolderPlus, HardDrive } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { api } from '@/api/client'
@@ -40,6 +40,8 @@ export function AddFolderDialog({ trigger }: { trigger: React.ReactNode }) {
   const [idTouched, setIdTouched] = useState(false)
   const [rules, setRules] = useState('')
   const [busy, setBusy] = useState(false)
+  const [naming, setNaming] = useState<string>() // the new folder's name while it is typed
+  const qc = useQueryClient()
   const ls = useQuery({
     queryKey: ['windirs', path],
     queryFn: () => api<ListResult>('GET', `/api/windirs?path=${encodeURIComponent(path)}`),
@@ -51,39 +53,88 @@ export function AddFolderDialog({ trigger }: { trigger: React.ReactNode }) {
     setPath(p)
     if (!idTouched) setId(slug(p))
   }
+  const mkdir = () => {
+    const name = naming?.trim()
+    if (!cur?.path || !name) return
+    api<{ path: string }>('POST', '/api/windirs', { path: cur.path, name }).then(
+      (r) => {
+        setNaming(undefined)
+        void qc.invalidateQueries({ queryKey: ['windirs'] })
+        pick(r.path)
+      },
+      (e: Error) => toast.error(t('errors.actionFailed'), { description: e.message })
+    )
+  }
   const idTaken = folders.some((f) => f.id === id)
   const idValid = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(id)
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        setOpen(o)
+        if (!o) setNaming(undefined)
+      }}
+    >
       <DialogTrigger asChild>{trigger}</DialogTrigger>
-      <DialogContent className='sm:max-w-lg'>
+      <DialogContent
+        className='sm:max-w-lg'
+        onEscapeKeyDown={(e) => {
+          // Esc while naming a new folder cancels the naming, not the dialog.
+          if (naming === undefined) return
+          e.preventDefault()
+          setNaming(undefined)
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{t('folders.addTitle')}</DialogTitle>
           <DialogDescription>{t('folders.addDesc')}</DialogDescription>
         </DialogHeader>
 
-        <div className='space-y-2'>
+        <div className='min-w-0 space-y-2'>
           <Label>{t('folders.windowsFolder')}</Label>
           <div className='overflow-hidden rounded-md border'>
-            <div className='flex items-center gap-1 border-b bg-muted/40 px-2 py-1.5 font-mono text-xs'>
-              <button type='button' onClick={() => setPath('')} className='rounded p-0.5 hover:bg-muted' aria-label={t('folders.drives')}>
+            <div className='flex min-w-0 items-center gap-1 border-b bg-muted/40 px-2 py-1.5 font-mono text-xs'>
+              <button type='button' onClick={() => setPath('')} className='shrink-0 rounded p-0.5 hover:bg-muted' aria-label={t('folders.drives')}>
                 <HardDrive className='size-3.5' />
               </button>
               {path && (
                 <>
                   <ChevronRight className='size-3 text-muted-foreground' />
-                  <button type='button' className='truncate rounded px-0.5 hover:bg-muted' onClick={() => pick(parentOf(path))}>
+                  <button type='button' className='shrink-0 rounded px-0.5 hover:bg-muted' onClick={() => pick(parentOf(path))}>
                     ..
                   </button>
-                  <span className='truncate text-foreground'>{cur?.path ?? path}</span>
+                  <span className='min-w-0 truncate text-foreground' title={cur?.path ?? path}>
+                    {cur?.path ?? path}
+                  </span>
                 </>
               )}
             </div>
             <div className='h-48 overflow-y-auto p-1'>
+              {naming !== undefined && (
+                <form
+                  className='flex items-center gap-2 px-2 py-1'
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    mkdir()
+                  }}
+                >
+                  <Folder className='size-4 shrink-0 fill-sky-500/15 text-sky-500' />
+                  <Input
+                    value={naming}
+                    onChange={(e) => setNaming(e.target.value)}
+                    placeholder={t('newBinding.folderName')}
+                    className='h-7'
+                    autoFocus
+                  />
+                  <Button type='submit' size='sm' className='h-7' disabled={!naming.trim()}>
+                    {t('newBinding.createFolder')}
+                  </Button>
+                </form>
+              )}
               {ls.isLoading && <div className='p-4 text-center text-xs text-muted-foreground'>{t('viewer.loading')}</div>}
               {ls.error && <div className='p-4 text-center text-xs text-destructive'>{ls.error.message}</div>}
-              {cur && cur.dirs.length === 0 && (
+              {cur && cur.dirs.length === 0 && naming === undefined && (
                 <div className='p-4 text-center text-xs text-muted-foreground'>{t('folders.noSubfolders')}</div>
               )}
               {cur?.dirs.map((d) => (
@@ -100,7 +151,7 @@ export function AddFolderDialog({ trigger }: { trigger: React.ReactNode }) {
           </div>
         </div>
 
-        <div className='grid gap-4 sm:grid-cols-2'>
+        <div className='grid min-w-0 gap-4 sm:grid-cols-2'>
           <div className='space-y-2'>
             <Label htmlFor='folder-id'>{t('folders.id')}</Label>
             <Input
@@ -124,6 +175,9 @@ export function AddFolderDialog({ trigger }: { trigger: React.ReactNode }) {
         <p className='text-xs text-muted-foreground'>{t('folders.addNote')}</p>
 
         <DialogFooter>
+          <Button variant='ghost' className='sm:me-auto' disabled={!cur?.path || naming !== undefined} onClick={() => setNaming('')}>
+            <FolderPlus /> {t('newBinding.newFolder')}
+          </Button>
           <Button variant='outline' onClick={() => setOpen(false)}>
             {t('common.cancel')}
           </Button>

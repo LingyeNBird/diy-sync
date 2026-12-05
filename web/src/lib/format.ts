@@ -34,6 +34,26 @@ export function timestamp(iso: string): string {
   return format(new Date(iso), 'yyyy-MM-dd HH:mm:ss')
 }
 
+/** A day heading: Today, Yesterday, or the weekday and date. */
+export function dayLabel(iso: string): string {
+  const d = new Date(iso)
+  const start = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
+  const days = Math.round((start(new Date()) - start(d)) / 86_400_000)
+  if (days === 0) return i18n.t('time.today')
+  if (days === 1) return i18n.t('time.yesterday')
+  return new Intl.DateTimeFormat(isZh() ? 'zh-CN' : 'en-US', {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+    ...(d.getFullYear() !== new Date().getFullYear() && { year: 'numeric' }),
+  }).format(d)
+}
+
+/** The local calendar day of a time, for grouping. */
+export function dayKey(iso: string): string {
+  return format(new Date(iso), 'yyyy-MM-dd')
+}
+
 export function clock(iso: string): string {
   return format(new Date(iso), 'HH:mm:ss')
 }

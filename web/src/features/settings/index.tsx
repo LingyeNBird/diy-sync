@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Copy, Download, ExternalLink, Eye, EyeOff, Loader2, RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -53,7 +53,22 @@ export function Settings() {
 
   return (
     <PageShell title={t('settings.title')} description={t('settings.description')} breadcrumb={`${t('nav.server')} / ${t('nav.settings')}`}>
-      <div className='grid max-w-4xl gap-6'>
+      <div className='grid gap-8 lg:grid-cols-[10rem_minmax(0,56rem)]'>
+        <SectionNav
+          sections={[
+            ['language', t('settings.language')],
+            ['updates', t('settings.updates')],
+            ...(s?.autostart ? [['startup', t('settings.startup')] as [string, string]] : []),
+            ['network', t('settings.network')],
+            ['tls', t('settings.tls')],
+            ['token', t('settings.token')],
+            ['trash', t('settings.trash')],
+            ['scan', t('settings.scanning')],
+            ['password', t('settings.password')],
+            ['diagnostics', t('settings.diagnostics')],
+          ]}
+        />
+        <div className='grid gap-6'>
         <Card id='language'>
           <CardHeader>
             <CardTitle className='text-base'>{t('settings.language')}</CardTitle>
@@ -225,7 +240,7 @@ export function Settings() {
             </div>
             <p className='text-xs text-muted-foreground'>{t('settings.maxSizeNote', { max: s?.trashMax ?? 50 })}</p>
           </CardContent>
-          <CardFooter>
+          <CardFooter className='justify-end border-t [.border-t]:pt-4'>
             <Button
               disabled={trashMB === undefined || trashMB === ''}
               onClick={() =>
@@ -258,22 +273,6 @@ export function Settings() {
                   onChange={(e) => setPollSec(e.target.value.replace(/\D/g, ''))}
                 />
                 <span className='text-sm text-muted-foreground'>s</span>
-                <Button
-                  size='sm'
-                  className='ms-2'
-                  disabled={pollSec === undefined || pollSec === ''}
-                  onClick={() =>
-                    api('PUT', '/api/settings', {
-                      pollSec: Math.min(Math.max(Number(pollSec), s?.pollMin ?? 2), s?.pollMax ?? 3600),
-                    }).then(() => {
-                      setPollSec(undefined)
-                      reload()
-                      toast.success(t('common.saved'))
-                    }, failed(t))
-                  }
-                >
-                  {t('common.save')}
-                </Button>
               </div>
               <p className='text-xs text-muted-foreground'>
                 {t('settings.pollIntervalNote', { min: s?.pollMin ?? 2, max: s?.pollMax ?? 3600 })}
@@ -284,6 +283,22 @@ export function Settings() {
               <ReadOnly label={t('settings.rescan')} value={s && `${s.rescanMin} min`} />
             </div>
           </CardContent>
+          <CardFooter className='justify-end border-t [.border-t]:pt-4'>
+            <Button
+              disabled={pollSec === undefined || pollSec === ''}
+              onClick={() =>
+                api('PUT', '/api/settings', {
+                  pollSec: Math.min(Math.max(Number(pollSec), s?.pollMin ?? 2), s?.pollMax ?? 3600),
+                }).then(() => {
+                  setPollSec(undefined)
+                  reload()
+                  toast.success(t('common.saved'))
+                }, failed(t))
+              }
+            >
+              {t('common.save')}
+            </Button>
+          </CardFooter>
         </Card>
 
         <Card id='password'>
@@ -300,7 +315,7 @@ export function Settings() {
               <PasswordInput id='pw-new' value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} />
             </div>
           </CardContent>
-          <CardFooter>
+          <CardFooter className='justify-end border-t [.border-t]:pt-4'>
             <Button
               disabled={!pw.current || pw.next.length < 8}
               onClick={() =>
@@ -316,8 +331,54 @@ export function Settings() {
         </Card>
 
         <Diagnostics />
+        </div>
       </div>
     </PageShell>
+  )
+}
+
+// Jump list beside the settings; the section in view is marked.
+function SectionNav({ sections }: { sections: [string, string][] }) {
+  const [active, setActive] = useState(sections[0]?.[0])
+  const ids = sections.map(([id]) => id).join(',')
+  useEffect(() => {
+    const els = ids.split(',').map((id) => document.getElementById(id)).filter((e): e is HTMLElement => !!e)
+    const seen = new Map<string, boolean>()
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) seen.set(e.target.id, e.isIntersecting)
+        const first = els.find((el) => seen.get(el.id))
+        if (first) setActive(first.id)
+      },
+      { rootMargin: '-80px 0px -55% 0px' }
+    )
+    els.forEach((el) => io.observe(el))
+    return () => io.disconnect()
+  }, [ids])
+  return (
+    <nav className='hidden lg:block'>
+      <ul className='sticky top-20 space-y-0.5 text-sm'>
+        {sections.map(([id, label]) => (
+          <li key={id}>
+            <a
+              href={`#${id}`}
+              onClick={(e) => {
+                e.preventDefault()
+                document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                history.replaceState(null, '', `#${id}`)
+                setActive(id)
+              }}
+              className={cn(
+                'block rounded-md px-2.5 py-1.5 text-muted-foreground hover:bg-muted hover:text-foreground',
+                active === id && 'bg-muted font-medium text-foreground'
+              )}
+            >
+              {label}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </nav>
   )
 }
 

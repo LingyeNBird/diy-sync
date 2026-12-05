@@ -2,7 +2,7 @@
 // (also with the current file) and restore one.
 import { useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArchiveRestore, Eye, FileDiff, Laptop, Loader2, RefreshCw, Search, Terminal, TriangleAlert } from 'lucide-react'
+import { ArchiveRestore, Eye, FileDiff, Laptop, Loader2, RefreshCw, Search, Terminal, Trash2, TriangleAlert } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
@@ -137,7 +137,7 @@ export function Trash({ initialQuery, initialFolder }: { initialQuery?: string; 
     <PageShell
       title={t('trash.title')}
       description={t('trash.description')}
-      breadcrumb={`${t('nav.overview')} / ${t('nav.trash')}`}
+      breadcrumb={`${t('nav.sync')} / ${t('nav.trash')}`}
       actions={
         <Button variant='outline' size='sm' onClick={() => void list.refetch()} disabled={list.isFetching}>
           <RefreshCw className={cn(list.isFetching && 'animate-spin')} /> {t('trash.refresh')}
@@ -189,6 +189,12 @@ export function Trash({ initialQuery, initialFolder }: { initialQuery?: string; 
         </div>
       ) : list.error ? (
         <div className='py-16 text-center text-sm text-muted-foreground'>{(list.error as Error).message}</div>
+      ) : items?.length === 0 ? (
+        <div className='flex flex-col items-center gap-2 rounded-lg border border-dashed py-16 text-center'>
+          <Trash2 className='size-8 text-muted-foreground' />
+          <div className='font-medium'>{t('trash.empty')}</div>
+          <p className='max-w-md text-sm text-muted-foreground'>{t('trash.emptyHint')}</p>
+        </div>
       ) : (
         <div className='grid min-h-0 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]'>
           {/* Files */}
@@ -213,7 +219,7 @@ export function Trash({ initialQuery, initialFolder }: { initialQuery?: string; 
                         <span title={timestamp(g.items[0].when)}>{ago(g.items[0].when)}</span>
                         <span className='flex gap-1'>
                           {sides.map((s) => (
-                            <Badge key={s} variant='outline' className='h-4 px-1 text-[10px] font-normal'>
+                            <Badge key={s} variant='outline' className='h-5 px-1.5 text-xs font-normal'>
                               {s === 'windows' ? t('common.windows') : connName(s)}
                             </Badge>
                           ))}

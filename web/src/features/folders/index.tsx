@@ -72,6 +72,7 @@ export function Folders() {
                   </TableCell>
                   <TableCell>
                     <div className='flex flex-wrap gap-1.5'>
+                      {bs.length === 0 && <span className='text-muted-foreground'>—</span>}
                       {bs.map((b) => {
                         const c = connections.find((x) => x.id === b.connectionId)!
                         return (
@@ -86,7 +87,7 @@ export function Folders() {
                   <TableCell className='text-end tabular-nums'>{formatCount(f.fileCount)}</TableCell>
                   <TableCell className='text-end tabular-nums'>{formatBytes(f.totalBytes)}</TableCell>
                   <TableCell className='pe-4'>
-                    <SyncState state={kc ? 'conflict' : f.state} />
+                    <SyncState state={!bs.length ? 'unbound' : kc ? 'conflict' : f.state} />
                   </TableCell>
                 </TableRow>
               )

@@ -82,6 +82,9 @@ export function TextDiff({
       height='100%'
       options={{
         renderSideBySide: !inline,
+        // Side by side means side by side: Monaco would otherwise switch to
+        // inline below 900px, which is the usual width of this pane.
+        useInlineViewWhenSpaceIsLimited: false,
         wordWrap: wrap ? 'on' : 'off',
         diffWordWrap: wrap ? 'on' : 'off',
         hideUnchangedRegions: { enabled: !!hideUnchanged, contextLineCount: 3, minimumLineCount: 3 },

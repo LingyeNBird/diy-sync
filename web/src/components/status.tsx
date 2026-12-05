@@ -3,6 +3,7 @@ import {
   Ban,
   CheckCircle2,
   CircleDashed,
+  FolderX,
   Laptop,
   Loader2,
   MonitorSmartphone,
@@ -107,13 +108,15 @@ const stateMeta = {
   conflict: { icon: AlertTriangle, className: 'text-amber-600 dark:text-amber-400' },
   paused: { icon: PauseCircle, className: 'text-muted-foreground' },
   offline: { icon: WifiOff, className: 'text-muted-foreground' },
+  unbound: { icon: FolderX, className: 'text-muted-foreground' },
 } as const
 
 export function SyncState({
   state,
   className,
 }: {
-  state: SyncFolder['state'] | Binding['state']
+  /** unbound: a folder no connection is bound to (nothing syncs). */
+  state: SyncFolder['state'] | Binding['state'] | 'unbound'
   className?: string
 }) {
   const { t } = useTranslation()

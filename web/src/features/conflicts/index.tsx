@@ -116,9 +116,9 @@ export function Conflicts({ initialPath }: { initialPath?: string }) {
                         />
                         <div className='min-w-0 flex-1'>
                           <div className='truncate text-sm font-medium'>{c.path.split('/').pop()}</div>
-                          <div className='truncate font-mono text-[11px] text-muted-foreground'>{c.path}</div>
-                          <div className='mt-1 flex items-center gap-2 text-[11px] text-muted-foreground'>
-                            <Badge variant='outline' className='h-4 px-1 text-[10px] font-normal'>
+                          <div className='truncate font-mono text-xs text-muted-foreground'>{c.path}</div>
+                          <div className='mt-1 flex items-center gap-2 text-xs text-muted-foreground'>
+                            <Badge variant='outline' className='h-5 px-1.5 text-xs font-normal'>
                               {t(`conflicts.kinds.${c.kind}.label`)}
                             </Badge>
                             {ago(c.detectedAt)}
@@ -189,8 +189,25 @@ function ConflictView({
     const d = data(s)
     return d?.type === 'binary' ? d.bytes : new Uint8Array()
   }
+  // The diff shows baseSide on the left; each column is labelled with its version
+  // and the buttons below keep the version above them.
+  const left = baseSide
+  const right = cmpSide
+  const useLabel = (s: Side) => {
+    const other = s === 'windows' ? wslName : t('common.windows')
+    return ver(s).deleted ? t('conflicts.deleteToo', { side: other }) : t('conflicts.useVersion', { side: name(s) })
+  }
+  const useButton = (s: Side) => (
+    <Button
+      size='sm'
+      variant={newer === s && !ver(s).deleted ? 'default' : 'outline'}
+      onClick={() => onResolve(s)}
+    >
+      {useLabel(s)}
+    </Button>
+  )
   return (
-    <div className='flex min-w-0 flex-1 flex-col gap-4'>
+    <div className='flex min-w-0 flex-1 flex-col gap-3'>
       <div className='flex flex-wrap items-start justify-between gap-3'>
         <div className='min-w-0'>
           <div className='font-mono text-sm break-all'>{c.path}</div>
@@ -199,47 +216,7 @@ function ConflictView({
             {t(`conflicts.kinds.${c.kind}.text`)}
           </div>
         </div>
-        <Button
-          variant='outline'
-          size='sm'
-          onClick={() => onResolve('both')}
-          title={t('conflicts.keepBothTitle', { name: `${base}.wsl-${wslName}${ext}` })}
-        >
-          <Copy /> {t('conflicts.keepBoth')}
-        </Button>
-      </div>
-
-      <div className='grid gap-3 md:grid-cols-2'>
-        <VersionCard
-          icon={Laptop}
-          side={t('common.windows')}
-          v={c.win}
-          newer={newer === 'windows'}
-          onUse={() => onResolve('windows')}
-          useLabel={c.win.deleted ? t('conflicts.deleteToo', { side: wslName }) : t('conflicts.useVersion', { side: t('common.windows') })}
-        />
-        <VersionCard
-          icon={Terminal}
-          side={wslName}
-          v={c.wsl}
-          newer={newer === 'wsl'}
-          onUse={() => onResolve('wsl')}
-          useLabel={c.wsl.deleted ? t('conflicts.deleteToo', { side: t('common.windows') }) : t('conflicts.useVersion', { side: wslName })}
-        />
-      </div>
-
-      <div className='flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border bg-card'>
-        <div className='flex shrink-0 flex-wrap items-center gap-2 border-b bg-muted/40 px-2 py-1.5 text-xs text-muted-foreground'>
-          <Segmented>
-            {(['windows', 'wsl'] as Side[]).map((b) => (
-              <SegButton key={b} on={baseSide === b} onClick={() => setBaseSide(b)}>
-                {t('viewer.relative', { a: name(b === 'windows' ? 'wsl' : 'windows'), b: name(b) })}
-              </SegButton>
-            ))}
-          </Segmented>
-          <Button variant='ghost' size='icon' className='size-7' onClick={() => setBaseSide(cmpSide)} aria-label={t('viewer.swap')} title={t('viewer.swap')}>
-            <ArrowLeftRight />
-          </Button>
+        <div className='flex items-center gap-2'>
           {kind === 'text' && (
             <Segmented>
               <SegButton on={!inline} onClick={() => setInline(false)}>
@@ -260,11 +237,23 @@ function ConflictView({
             </Segmented>
           )}
           {kind === 'binary' && <HexNav offset={hexOffset} size={Math.max(c.win.size, c.wsl.size)} onChange={setHexOffset} />}
-          {!(kind === 'text' && inline) && kind !== 'image' && (
-            <span className='ms-auto pe-2'>
-              {t('viewer.direction', { a: name(baseSide), b: name(cmpSide) })}
-            </span>
-          )}
+        </div>
+      </div>
+
+      <div className='flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border bg-card'>
+        <div className='relative grid shrink-0 grid-cols-2 divide-x border-b bg-muted/40'>
+          <VersionHeader icon={left === 'windows' ? Laptop : Terminal} side={name(left)} v={ver(left)} newer={newer === left} />
+          <VersionHeader icon={right === 'windows' ? Laptop : Terminal} side={name(right)} v={ver(right)} newer={newer === right} />
+          <Button
+            variant='outline'
+            size='icon'
+            className='absolute start-1/2 top-1/2 size-7 -translate-x-1/2 -translate-y-1/2 rounded-full bg-card rtl:translate-x-1/2'
+            onClick={() => setBaseSide(cmpSide)}
+            aria-label={t('viewer.swap')}
+            title={t('viewer.swap')}
+          >
+            <ArrowLeftRight className='size-3.5' />
+          </Button>
         </div>
         <div className='min-h-0 flex-1'>
           {loading && (
@@ -309,35 +298,44 @@ function ConflictView({
             />
           )}
         </div>
+        <div className='flex shrink-0 flex-wrap items-center gap-2 border-t px-3 py-2.5'>
+          {useButton(left)}
+          <Button
+            variant='ghost'
+            size='sm'
+            className='mx-auto'
+            onClick={() => onResolve('both')}
+            title={t('conflicts.keepBothTitle', { name: `${base}.wsl-${wslName}${ext}` })}
+          >
+            <Copy /> {t('conflicts.keepBoth')}
+          </Button>
+          {useButton(right)}
+        </div>
       </div>
     </div>
   )
 }
 
-function VersionCard({
+function VersionHeader({
   icon: Icon,
   side,
   v,
   newer,
-  onUse,
-  useLabel,
 }: {
   icon: React.ElementType
   side: string
   v: ConflictVersion
   newer: boolean
-  onUse: () => void
-  useLabel: string
 }) {
   const { t } = useTranslation()
   return (
-    <div className='flex items-center gap-4 rounded-lg border bg-card p-4'>
-      <Icon className='size-5 shrink-0 text-muted-foreground' />
-      <div className='min-w-0 flex-1 space-y-0.5'>
-        <div className='flex items-center gap-2 text-sm font-medium'>
-          {side}
+    <div className='flex min-w-0 items-center gap-2.5 px-3 py-2 even:ps-6'>
+      <Icon className='size-4 shrink-0 text-muted-foreground' />
+      <div className='min-w-0'>
+        <div className='flex min-w-0 items-center gap-2 text-sm font-medium'>
+          <span className='truncate'>{side}</span>
           {newer && !v.deleted && (
-            <Badge variant='secondary' className='h-5 px-1.5 text-[10px]'>
+            <Badge variant='secondary' className='h-5 shrink-0 px-1.5 text-xs font-normal'>
               {t('conflicts.newer')}
             </Badge>
           )}
@@ -347,14 +345,11 @@ function VersionCard({
             <Trash2 className='size-3.5' /> {t('conflicts.deletedAgo', { ago: ago(v.mtime) })}
           </div>
         ) : (
-          <div className='text-xs text-muted-foreground tabular-nums'>
+          <div className='truncate text-xs text-muted-foreground tabular-nums'>
             {formatBytes(v.size)} · {timestamp(v.mtime)} · <span className='font-mono'>{v.hash}</span>
           </div>
         )}
       </div>
-      <Button size='sm' onClick={onUse} variant={v.deleted ? 'outline' : 'default'}>
-        {useLabel}
-      </Button>
     </div>
   )
 }

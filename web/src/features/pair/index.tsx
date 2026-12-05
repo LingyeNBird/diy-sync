@@ -89,9 +89,7 @@ export function Pair({ code }: { code?: string }) {
                   <span className='text-xs text-muted-foreground'>{ago(p.requestedAt)}</span>
                 </button>
               ))}
-              <p className='pt-2 text-xs text-muted-foreground'>
-                {t('pair.fillHint')}
-              </p>
+              {pairing.length > 0 && <p className='pt-2 text-xs text-muted-foreground'>{t('pair.fillHint')}</p>}
             </CardContent>
           </Card>
         )}

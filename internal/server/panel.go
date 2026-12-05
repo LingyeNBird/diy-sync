@@ -160,6 +160,7 @@ func (s *Server) PanelHandler() http.Handler {
 	mux.HandleFunc("GET /api/update", authed(s.apiUpdate))
 	mux.HandleFunc("POST /api/update", authed(s.apiUpgrade))
 	mux.HandleFunc("GET /api/windirs", authed(s.apiWinDirs))
+	mux.HandleFunc("POST /api/windirs", authed(s.apiWinMkdir))
 	mux.HandleFunc("POST /api/folders", authed(s.apiAddFolder))
 	mux.HandleFunc("POST /api/connections/{id}/bindings", authed(s.apiBind))
 	mux.HandleFunc("DELETE /api/connections/{id}/bindings/{folder}", authed(s.apiUnbind))
@@ -846,8 +847,8 @@ func (s *Server) apiMkdir(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	name := strings.TrimSpace(req.Name)
-	if name == "" || name == "." || name == ".." || len(name) > 255 || strings.ContainsAny(name, "/\\\x00") {
+	name, ok := folderName(req.Name, "/\\\x00")
+	if !ok {
 		writeErr(w, http.StatusBadRequest, errors.New("invalid folder name"))
 		return
 	}
@@ -1076,6 +1077,42 @@ func (s *Server) apiWinDirs(w http.ResponseWriter, r *http.Request) {
 	}
 	sort.Slice(res.Dirs, func(i, j int) bool { return strings.ToLower(res.Dirs[i]) < strings.ToLower(res.Dirs[j]) })
 	writeJSON(w, res)
+}
+
+// folderName trims a new folder's name and reports whether it is usable:
+// not empty, not . or .., at most 255 bytes, none of the bad characters.
+func folderName(raw, bad string) (string, bool) {
+	name := strings.TrimSpace(raw)
+	return name, name != "" && name != "." && name != ".." && len(name) <= 255 && !strings.ContainsAny(name, bad)
+}
+
+// apiWinMkdir creates a folder on this machine while picking a sync folder.
+func (s *Server) apiWinMkdir(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Path string `json:"path"`
+		Name string `json:"name"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	// Windows also refuses these in names (and a trailing dot or space).
+	name, ok := folderName(req.Name, "/\\<>:\"|?*\x00")
+	if !ok || strings.HasSuffix(name, ".") {
+		writeErr(w, http.StatusBadRequest, errors.New("invalid folder name"))
+		return
+	}
+	if !filepath.IsAbs(req.Path) {
+		writeErr(w, http.StatusBadRequest, errors.New("path must be absolute"))
+		return
+	}
+	full := filepath.Join(filepath.Clean(req.Path), name)
+	if err := os.Mkdir(full, 0o755); err != nil {
+		writeErr(w, http.StatusConflict, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	_ = json.NewEncoder(w).Encode(map[string]string{"path": full})
 }
 
 func (s *Server) apiAddFolder(w http.ResponseWriter, r *http.Request) {

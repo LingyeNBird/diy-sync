@@ -16,6 +16,7 @@ import {
   GitCompareArrows,
   History,
   Info,
+  Keyboard,
   Laptop,
   Link as LinkIcon,
   ListFilter,
@@ -53,6 +54,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { PageShell } from '@/components/page-shell'
 import { OnlineDot } from '@/components/status'
 import { findNode, useBindingTree } from '@/features/connections/detail'
@@ -355,6 +357,7 @@ function BrowserView({ conn, binding, folder }: { conn: Connection; binding: Bin
   const pane = (side: Side) => (
     <Pane
       side={side}
+      filtered={query.trim() !== '' || onlyDiff}
       label={side === 'windows' ? t('common.windows') : conn.name}
       root={side === 'windows' ? folder.winPath : binding.localPath}
       total={side === 'windows' ? totals.win : totals.wsl}
@@ -396,16 +399,38 @@ function BrowserView({ conn, binding, folder }: { conn: Connection; binding: Bin
         <ToggleButton on={onlyDiff} onClick={() => setOnlyDiff((v) => !v)} icon={ListFilter} label={t('browser.onlyDiff')} hint={t('browser.onlyDiffHint')} />
         <ToggleButton on={align} onClick={() => setAlign((v) => !v)} icon={Rows3} label={t('browser.align')} hint={t('browser.alignHint')} />
         <ToggleButton on={linked} disabled={align} onClick={() => setLink((v) => !v)} icon={LinkIcon} label={t('browser.link')} hint={t('browser.linkHint')} />
-        <div className='ms-auto flex gap-2'>
-          <Button variant='ghost' size='sm' className='h-8' onClick={() => setExpanded({ windows: new Set(), wsl: new Set() })}>
-            <ChevronsDownUp /> {t('browser.collapseAll')}
-          </Button>
+        <div className='ms-auto flex items-center gap-1'>
           <Button variant='ghost' size='sm' className='h-8' onClick={() => openInVSCode(folder.id, '')} title={folder.winPath}>
             <Code /> {t('browser.vscode')}
           </Button>
-          <Button variant='ghost' size='sm' className='h-8' onClick={() => rescanFolder(folder.id, folder.name)}>
-            <RefreshCw /> {t('browser.rescan')}
-          </Button>
+          <IconAction
+            icon={ChevronsDownUp}
+            label={t('browser.collapseAll')}
+            onClick={() => setExpanded({ windows: new Set(), wsl: new Set() })}
+          />
+          <IconAction icon={RefreshCw} label={t('browser.rescan')} onClick={() => rescanFolder(folder.id, folder.name)} />
+          <Popover>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <PopoverTrigger asChild>
+                  <Button variant='ghost' size='icon' className='size-8' aria-label={t('browser.keys')}>
+                    <Keyboard />
+                  </Button>
+                </PopoverTrigger>
+              </TooltipTrigger>
+              <TooltipContent>{t('browser.keys')}</TooltipContent>
+            </Tooltip>
+            <PopoverContent align='end' className='w-80'>
+              <div className='mb-2 text-sm font-medium'>{t('browser.keys')}</div>
+              <ul className='space-y-1 text-sm text-muted-foreground'>
+                {t('browser.keysHint')
+                  .split(' · ')
+                  .map((k) => (
+                    <li key={k}>{k}</li>
+                  ))}
+              </ul>
+            </PopoverContent>
+          </Popover>
         </div>
       </div>
 
@@ -413,7 +438,6 @@ function BrowserView({ conn, binding, folder }: { conn: Connection; binding: Bin
         {pane('windows')}
         {pane('wsl')}
       </div>
-      <div className='text-xs text-muted-foreground'>{t('browser.keysHint')}</div>
 
       <Sheet open={!!propsNode} onOpenChange={(o) => !o && setProps(undefined)}>
         <SheetContent className='overflow-y-auto sm:max-w-md'>
@@ -437,6 +461,19 @@ function BrowserView({ conn, binding, folder }: { conn: Connection; binding: Bin
       )}
       {dialog}
     </div>
+  )
+}
+
+function IconAction({ icon: Icon, label, onClick }: { icon: React.ElementType; label: string; onClick: () => void }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button variant='ghost' size='icon' className='size-8' aria-label={label} onClick={onClick}>
+          <Icon />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
   )
 }
 

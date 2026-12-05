@@ -34,12 +34,18 @@ export default defineConfig({
     emptyOutDir: true,
     chunkSizeWarningLimit: 4096, // Monaco is one big, local chunk
   },
+  // Pre-bundled up front so a browser test that first imports one of these
+  // doesn't trigger a re-optimize mid-run (two copies of React).
+  optimizeDeps: {
+    include: ['@tanstack/react-virtual', '@tanstack/react-query'],
+  },
   // `pnpm dev`: the API comes from a running fdsync-server (panel address).
   server: {
     proxy: { '/api': process.env.FDSYNC_PANEL ?? 'http://127.0.0.1:7444' },
   },
   test: {
     silent: 'passed-only',
+    setupFiles: ['src/test-utils/setup.ts'],
     unstubEnvs: true,
     browser: {
       enabled: true,

@@ -315,6 +315,32 @@ func TestPanelBrowseAndBind(t *testing.T) {
 	}
 }
 
+// Creating a folder on the Windows side while adding a sync folder.
+func TestPanelWinMkdir(t *testing.T) {
+	e := newEnv(t, "a/")
+	p := newPanel(t, e)
+	p.login()
+	dir := t.TempDir()
+	var made struct{ Path string }
+	if code, _, b := p.call("POST", "/api/windirs", map[string]string{"path": dir, "name": " new "}, &made); code != 201 || made.Path != filepath.Join(dir, "new") {
+		t.Fatalf("mkdir: %d %+v %s", code, made, b)
+	}
+	if fi, err := os.Stat(filepath.Join(dir, "new")); err != nil || !fi.IsDir() {
+		t.Fatalf("mkdir didn't create the folder: %v", err)
+	}
+	if code, _, _ := p.call("POST", "/api/windirs", map[string]string{"path": dir, "name": "new"}, nil); code != 409 {
+		t.Fatalf("an existing folder should be refused, got %d", code)
+	}
+	for _, name := range []string{"", "..", "a/b", `a\b`, "a:b", "what?", "dot."} {
+		if code, _, _ := p.call("POST", "/api/windirs", map[string]string{"path": dir, "name": name}, nil); code != 400 {
+			t.Fatalf("mkdir %q should be refused, got %d", name, code)
+		}
+	}
+	if code, _, _ := p.call("POST", "/api/windirs", map[string]string{"path": "rel", "name": "x"}, nil); code != 400 {
+		t.Fatalf("a relative parent should be refused, got %d", code)
+	}
+}
+
 // Removing a binding in the panel: the client stops and forgets it, the
 // server drops it with its conflicts, and no file is touched.
 func TestPanelUnbind(t *testing.T) {

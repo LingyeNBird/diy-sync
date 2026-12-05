@@ -174,6 +174,7 @@ export function Clipboard() {
   const [editingNoteId, setEditingNoteId] = useState<string>()
   const [noteDraft, setNoteDraft] = useState('')
   const [copiedCmd, setCopiedCmd] = useState<string>()
+  const [cliOpen, setCliOpen] = useState(false)
   const [skillOpen, setSkillOpen] = useState(false)
   const [copiedSkill, setCopiedSkill] = useState(false)
   const skillText = i18n.language === 'zh-CN' ? SKILL_TEMPLATE_ZH : SKILL_TEMPLATE_EN
@@ -392,6 +393,9 @@ export function Clipboard() {
       breadcrumb={`${t('nav.sync')} / ${t('nav.clipboard')}`}
       actions={
         <>
+          <Button variant='outline' size='sm' onClick={() => setCliOpen(true)}>
+            <Terminal /> {t('clipboard.cliButton')}
+          </Button>
           <label className='flex cursor-pointer items-center gap-2 rounded-md border bg-card px-3 py-1.5 text-sm'>
             <Switch checked={!paused} onCheckedChange={(on) => void setCapturePaused(!on)} aria-label={t('clipboard.capturing')} />
             <span>{t('clipboard.capturing')}</span>
@@ -645,68 +649,75 @@ export function Clipboard() {
             })}
           </div>
         )}
-
-        {/* WSL / AI CLI quick reference & copyable Skill */}
-        <div className='space-y-4 rounded-lg border bg-card/60 p-4'>
-          <div className='flex items-center gap-2 text-sm font-medium'>
-            <Terminal className='size-4 text-muted-foreground' />
-            <span>{t('clipboard.cliTitle')}</span>
-          </div>
-          <div className='grid gap-2 sm:grid-cols-2 lg:grid-cols-3'>
-            {[
-              { cmd: 'fdsync clip', desc: t('clipboard.cliDefault') },
-              { cmd: 'fdsync clip --latest 2', desc: t('clipboard.cliLatest') },
-              { cmd: 'fdsync clip list', desc: t('clipboard.cliList') },
-              { cmd: 'fdsync clip push image.png', desc: t('clipboard.cliPush') },
-              { cmd: 'echo "hi" | fdsync clip copy', desc: t('clipboard.cliCopy') },
-              { cmd: 'fdsync clip help', desc: t('clipboard.cliHelp') },
-            ].map((row) => (
-              <div key={row.cmd} className='flex items-start justify-between gap-2 rounded-md border bg-background px-3 py-2'>
-                <div className='min-w-0'>
-                  <code className='block truncate font-mono text-xs font-medium'>{row.cmd}</code>
-                  <p className='mt-0.5 text-[11px] text-muted-foreground'>{row.desc}</p>
-                </div>
-                <Button
-                  size='icon'
-                  variant='ghost'
-                  className='size-7 shrink-0'
-                  onClick={() => copyCommand(row.cmd)}
-                  aria-label={t('browser.menu.copy')}
-                >
-                  {copiedCmd === row.cmd ? <Check className='size-3.5 text-emerald-500' /> : <Copy className='size-3.5' />}
-                </Button>
-              </div>
-            ))}
-          </div>
-
-          <div className='border-t pt-3'>
-            <div className='flex flex-wrap items-center justify-between gap-2'>
-              <div className='min-w-0'>
-                <div className='flex items-center gap-1.5 text-sm font-medium'>
-                  <Sparkles className='size-4 text-primary' />
-                  <span>{t('clipboard.skillTitle')}</span>
-                </div>
-                <p className='mt-0.5 text-xs text-muted-foreground'>{t('clipboard.skillDesc')}</p>
-              </div>
-              <div className='flex items-center gap-2'>
-                <Button size='sm' variant='outline' onClick={() => setSkillOpen((v) => !v)}>
-                  {skillOpen ? <ChevronUp /> : <ChevronDown />}
-                  {skillOpen ? t('clipboard.skillHide') : t('clipboard.skillShow')}
-                </Button>
-                <Button size='sm' onClick={copySkill}>
-                  {copiedSkill ? <Check /> : <Copy />}
-                  {copiedSkill ? t('common.copied') : t('clipboard.skillCopy')}
-                </Button>
-              </div>
-            </div>
-            {skillOpen && (
-              <pre className='mt-3 max-h-72 overflow-auto rounded-md border bg-background p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap'>
-                {skillText}
-              </pre>
-            )}
-          </div>
-        </div>
       </div>
+
+      {/* WSL / AI CLI quick reference & copyable Skill, opened from the header */}
+      <Dialog open={cliOpen} onOpenChange={setCliOpen}>
+        <DialogContent className='max-h-[85vh] overflow-y-auto sm:max-w-3xl'>
+          <DialogHeader>
+            <DialogTitle className='flex items-center gap-2'>
+              <Terminal className='size-4 text-muted-foreground' />
+              {t('clipboard.cliTitle')}
+            </DialogTitle>
+            <DialogDescription>{t('clipboard.cliDesc')}</DialogDescription>
+          </DialogHeader>
+          <div className='space-y-4'>
+            <div className='grid gap-2 sm:grid-cols-2'>
+              {[
+                { cmd: 'fdsync clip', desc: t('clipboard.cliDefault') },
+                { cmd: 'fdsync clip --latest 2', desc: t('clipboard.cliLatest') },
+                { cmd: 'fdsync clip list', desc: t('clipboard.cliList') },
+                { cmd: 'fdsync clip push image.png', desc: t('clipboard.cliPush') },
+                { cmd: 'echo "hi" | fdsync clip copy', desc: t('clipboard.cliCopy') },
+                { cmd: 'fdsync clip help', desc: t('clipboard.cliHelp') },
+              ].map((row) => (
+                <div key={row.cmd} className='flex items-start justify-between gap-2 rounded-md border bg-muted/30 px-3 py-2'>
+                  <div className='min-w-0'>
+                    <code className='block truncate font-mono text-xs font-medium'>{row.cmd}</code>
+                    <p className='mt-0.5 text-[11px] text-muted-foreground'>{row.desc}</p>
+                  </div>
+                  <Button
+                    size='icon'
+                    variant='ghost'
+                    className='size-7 shrink-0'
+                    onClick={() => copyCommand(row.cmd)}
+                    aria-label={t('browser.menu.copy')}
+                  >
+                    {copiedCmd === row.cmd ? <Check className='size-3.5 text-emerald-500' /> : <Copy className='size-3.5' />}
+                  </Button>
+                </div>
+              ))}
+            </div>
+
+            <div className='border-t pt-3'>
+              <div className='flex flex-wrap items-center justify-between gap-2'>
+                <div className='min-w-0'>
+                  <div className='flex items-center gap-1.5 text-sm font-medium'>
+                    <Sparkles className='size-4 text-primary' />
+                    <span>{t('clipboard.skillTitle')}</span>
+                  </div>
+                  <p className='mt-0.5 text-xs text-muted-foreground'>{t('clipboard.skillDesc')}</p>
+                </div>
+                <div className='flex items-center gap-2'>
+                  <Button size='sm' variant='outline' onClick={() => setSkillOpen((v) => !v)}>
+                    {skillOpen ? <ChevronUp /> : <ChevronDown />}
+                    {skillOpen ? t('clipboard.skillHide') : t('clipboard.skillShow')}
+                  </Button>
+                  <Button size='sm' onClick={copySkill}>
+                    {copiedSkill ? <Check /> : <Copy />}
+                    {copiedSkill ? t('common.copied') : t('clipboard.skillCopy')}
+                  </Button>
+                </div>
+              </div>
+              {skillOpen && (
+                <pre className='mt-3 max-h-72 overflow-auto rounded-md border bg-muted/30 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap'>
+                  {skillText}
+                </pre>
+              )}
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* Full-size preview lightbox with keyboard navigation */}
       <Dialog open={!!preview} onOpenChange={(open) => !open && setPreviewId(undefined)}>

@@ -1,15 +1,15 @@
 import { useMemo } from 'react'
+import { Link } from '@tanstack/react-router'
 import { Search } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { tx } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { usePageState } from '@/lib/page-state'
-import { timestamp } from '@/lib/format'
+import { clock, dayKey, dayLabel, timestamp } from '@/lib/format'
 import type { ActivityEvent } from '@/lib/types'
 import { useData } from '@/api/data'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { PageShell } from '@/components/page-shell'
 import { ActivityIcon, EventText } from './activity-icon'
@@ -28,6 +28,12 @@ export function Activity() {
         (!ql || `${tx(`activity.events.${e.code}`, e.params)} ${e.path ?? ''}`.toLowerCase().includes(ql))
     )
   }, [activity, view, q])
+  // Newest first, under one heading per day.
+  const days = useMemo(() => {
+    const m = new Map<string, ActivityEvent[]>()
+    for (const e of rows) m.set(dayKey(e.time), [...(m.get(dayKey(e.time)) ?? []), e])
+    return [...m.entries()]
+  }, [rows])
 
   return (
     <PageShell
@@ -49,50 +55,63 @@ export function Activity() {
         </div>
       </div>
       <div className='overflow-hidden rounded-lg border bg-card'>
-        <Table>
-          <TableHeader>
-            <TableRow className='bg-muted/40'>
-              <TableHead className='w-44 ps-4'>{t('activity.colTime')}</TableHead>
-              <TableHead>{t('activity.colEvent')}</TableHead>
-              <TableHead>{t('activity.colFolder')}</TableHead>
-              <TableHead className='pe-4'>{t('activity.colConnection')}</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((e) => (
-              <TableRow key={e.id}>
-                <TableCell className='ps-4 font-mono text-xs text-muted-foreground'>{timestamp(e.time)}</TableCell>
-                <TableCell>
-                  <div className='flex gap-3'>
+        {days.map(([day, events]) => (
+          <section key={day}>
+            <h2 className='sticky top-0 z-10 border-b bg-muted/60 px-4 py-2 text-xs font-medium text-muted-foreground backdrop-blur'>
+              {dayLabel(events[0].time)}
+            </h2>
+            <ul className='divide-y'>
+              {events.map((e) => {
+                const folder = folders.find((f) => f.id === e.folderId)
+                const conn = connections.find((c) => c.id === e.connectionId)
+                return (
+                  <li key={e.id} className='flex gap-3 px-4 py-2.5'>
+                    <time
+                      dateTime={e.time}
+                      title={timestamp(e.time)}
+                      className='w-16 shrink-0 pt-0.5 font-mono text-xs text-muted-foreground'
+                    >
+                      {clock(e.time)}
+                    </time>
                     <ActivityIcon event={e} />
-                    <div className='min-w-0'>
+                    <div className='min-w-0 flex-1'>
                       <div className={cn('text-sm', e.level === 'error' && 'text-rose-600 dark:text-rose-400')}>
                         <EventText event={e} />
                         {e.admin && (
-                          <Badge variant='outline' className='ms-2 h-4 px-1 text-[10px]'>
+                          <Badge variant='outline' className='ms-2 h-5 px-1.5 text-xs font-normal'>
                             {t('activity.admin')}
                           </Badge>
                         )}
                       </div>
-                      {e.path && <div className='font-mono text-xs text-muted-foreground'>{e.path}</div>}
+                      {(e.path || folder || conn) && (
+                        <div className='flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-muted-foreground'>
+                          {e.path && <span className='truncate font-mono'>{e.path}</span>}
+                          {e.path && (folder || conn) && <span aria-hidden>·</span>}
+                          {folder && (
+                            <Link to='/folders/$folderId' params={{ folderId: folder.id }} className='hover:text-foreground hover:underline'>
+                              {folder.name}
+                            </Link>
+                          )}
+                          {folder && conn && <span aria-hidden>↔</span>}
+                          {conn && (
+                            <Link
+                              to='/connections/$connectionId'
+                              params={{ connectionId: conn.id }}
+                              className='hover:text-foreground hover:underline'
+                            >
+                              {conn.name}
+                            </Link>
+                          )}
+                        </div>
+                      )}
                     </div>
-                  </div>
-                </TableCell>
-                <TableCell className='text-sm'>{folders.find((f) => f.id === e.folderId)?.name ?? '—'}</TableCell>
-                <TableCell className='pe-4 text-sm'>
-                  {connections.find((c) => c.id === e.connectionId)?.name ?? '—'}
-                </TableCell>
-              </TableRow>
-            ))}
-            {rows.length === 0 && (
-              <TableRow>
-                <TableCell colSpan={4} className='py-10 text-center text-muted-foreground'>
-                  {t('activity.noMatch')}
-                </TableCell>
-              </TableRow>
-            )}
-          </TableBody>
-        </Table>
+                  </li>
+                )
+              })}
+            </ul>
+          </section>
+        ))}
+        {rows.length === 0 && <div className='py-10 text-center text-sm text-muted-foreground'>{t('activity.noMatch')}</div>}
       </div>
     </PageShell>
   )

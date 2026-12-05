@@ -32,9 +32,12 @@ type ListResult = { path: string; home: string; dirs: string[]; files: number }
 export function NewBindingDialog({
   connection,
   trigger,
+  folder,
 }: {
   connection: Connection
   trigger: React.ReactNode
+  /** The sync folder picked when the dialog opens (if it is still free). */
+  folder?: string
 }) {
   const { t } = useTranslation()
   const { folders, bindings, refresh } = useData()
@@ -46,7 +49,7 @@ export function NewBindingDialog({
         (b) => b.connectionId === connection.id && b.folderId === f.id
       )
   )
-  const [picked, setPicked] = useState('')
+  const [picked, setPicked] = useState(folder ?? '')
   // A folder added while the dialog is open shows up here without picking it again.
   const folderId = free.some((f) => f.id === picked)
     ? picked
@@ -102,7 +105,16 @@ export function NewBindingDialog({
       }}
     >
       <DialogTrigger asChild>{trigger}</DialogTrigger>
-      <DialogContent className='sm:max-w-lg' aria-describedby={undefined}>
+      <DialogContent
+        className='sm:max-w-lg'
+        aria-describedby={undefined}
+        onEscapeKeyDown={(e) => {
+          // Esc while naming a new folder cancels the naming, not the dialog.
+          if (naming === undefined) return
+          e.preventDefault()
+          setNaming(undefined)
+        }}
+      >
         <DialogHeader>
           <DialogTitle>
             {t('newBinding.title', { name: connection.name })}
@@ -193,12 +205,6 @@ export function NewBindingDialog({
                       <Input
                         value={naming}
                         onChange={(e) => setNaming(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Escape') {
-                            e.stopPropagation()
-                            setNaming(undefined)
-                          }
-                        }}
                         placeholder={t('newBinding.folderName')}
                         className='h-7'
                         autoFocus

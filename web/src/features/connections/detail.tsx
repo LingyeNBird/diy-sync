@@ -9,13 +9,11 @@ import {
   FolderPlus,
   GitCompareArrows,
   Link2Off,
-  ListFilter,
   ListMinus,
   ListPlus,
   MoreHorizontal,
   Pencil,
   Plus,
-  Search,
   Trash2,
   Undo2,
   Unplug,
@@ -25,7 +23,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { usePageState } from '@/lib/page-state'
-import { ago, formatCount, isNewerVersion } from '@/lib/format'
+import { ago, isNewerVersion } from '@/lib/format'
 import { annotate, type AnnotatedNode } from '@/lib/status'
 import type { Binding, Connection, ItemStatus, SyncFolder } from '@/lib/types'
 import { api } from '@/api/client'
@@ -43,7 +41,6 @@ import {
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
-  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
@@ -53,13 +50,13 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { FileTree } from '@/components/file-tree'
 import { PageShell } from '@/components/page-shell'
-import { OnlineDot, statusMeta } from '@/components/status'
+import { OnlineDot } from '@/components/status'
 import { can, ItemDetails, useItemActions, type ItemActions } from './item-actions'
 import { NewBindingDialog } from './new-binding-dialog'
+import { NameFilter, StatusFilter } from './tree-filters'
 
 export function ConnectionDetail({ connectionId }: { connectionId: string }) {
   const { t } = useTranslation()
@@ -259,17 +256,6 @@ export function ConnectionDetail({ connectionId }: { connectionId: string }) {
   )
 }
 
-// What needs attention first.
-const filterable: ItemStatus[] = [
-  'conflict',
-  'syncing',
-  'synced',
-  'excluded',
-  'private-win',
-  'private-wsl',
-  'private-both',
-]
-
 // Annotated trees, kept while their tree data is (React Query keeps an
 // unchanged tree as the same object): coming back to a page doesn't redo
 // the work. One entry per tree, for the rules and conflicts it was made with.
@@ -406,113 +392,6 @@ function BindingView({
       </div>
       {dialog}
     </div>
-  )
-}
-
-const headerButton = (active: boolean) =>
-  cn('size-6 text-xs text-muted-foreground', active && 'bg-accent text-foreground')
-
-// Path filter, opened from the name column header.
-function NameFilter({ query, onChange }: { query: string; onChange: (q: string) => void }) {
-  const { t } = useTranslation()
-  const active = query.trim() !== ''
-  return (
-    <>
-      <Popover>
-        <PopoverTrigger asChild>
-          <Button variant='ghost' size='icon' className={headerButton(active)} aria-label={t('connection.filter')}>
-            <Search className='size-3.5' />
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent align='start' className='w-72 p-2'>
-          <Input
-            value={query}
-            onChange={(e) => onChange(e.target.value)}
-            placeholder={t('connection.filter')}
-            className='h-8'
-            autoFocus
-          />
-        </PopoverContent>
-      </Popover>
-      {active && (
-        <span className='inline-flex min-w-0 items-center gap-0.5 rounded bg-accent ps-1.5 font-normal text-foreground'>
-          <span className='truncate'>{query}</span>
-          <button
-            type='button'
-            className='rounded p-0.5 hover:bg-muted'
-            aria-label={t('common.clear')}
-            onClick={() => onChange('')}
-          >
-            <X className='size-3' />
-          </button>
-        </span>
-      )}
-    </>
-  )
-}
-
-// Status filter, opened from the status column header. Several can be picked.
-function StatusFilter({
-  statuses,
-  onChange,
-  count,
-}: {
-  statuses: Set<ItemStatus>
-  onChange: (s: Set<ItemStatus>) => void
-  count: (s: ItemStatus) => number
-}) {
-  const { t } = useTranslation()
-  const toggle = (s: ItemStatus) => {
-    const next = new Set(statuses)
-    if (next.has(s)) next.delete(s)
-    else next.add(s)
-    onChange(next)
-  }
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          variant='ghost'
-          size='icon'
-          className={cn(headerButton(statuses.size > 0), statuses.size > 0 && 'w-auto gap-1 px-1.5')}
-          aria-label={t('tree.filterStatus')}
-        >
-          <ListFilter className='size-3.5' />
-          {statuses.size > 0 && <span className='tabular-nums'>{statuses.size}</span>}
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align='start' className='w-52'>
-        {filterable.map((s) => {
-          const n = count(s)
-          return (
-            <DropdownMenuCheckboxItem
-              key={s}
-              checked={statuses.has(s)}
-              onCheckedChange={() => toggle(s)}
-              onSelect={(e) => e.preventDefault()}
-              title={t(`status.${s}.hint`)}
-            >
-              <span className={cn('size-2 rounded-full', statusMeta[s].dot)} />
-              {t(`status.${s}.label`)}
-              <span
-                className={cn(
-                  'ms-auto text-xs tabular-nums',
-                  s === 'conflict' && n > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground'
-                )}
-              >
-                {formatCount(n)}
-              </span>
-            </DropdownMenuCheckboxItem>
-          )
-        })}
-        {statuses.size > 0 && (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={() => onChange(new Set())}>{t('common.clear')}</DropdownMenuItem>
-          </>
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
   )
 }
 

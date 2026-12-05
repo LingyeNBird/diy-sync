@@ -50,6 +50,8 @@ const cols = 'grid-cols-[minmax(0,1fr)_7.5rem_6.5rem_6.5rem]'
 
 export type PaneProps = {
   side: Side
+  /** A filter is on: an empty pane means nothing matched, not an empty folder. */
+  filtered?: boolean
   label: string
   root: string
   total: number
@@ -196,7 +198,9 @@ export function Pane(p: PaneProps) {
                   <Loader2 className='size-4 animate-spin' /> {t('browser.loadingTree')}
                 </div>
               ) : (
-                <div className='p-10 text-center text-sm text-muted-foreground'>{t('tree.nothing')}</div>
+                <div className='p-10 text-center text-sm text-muted-foreground'>
+                  {p.filtered ? t('tree.nothing') : t('tree.emptyFolder')}
+                </div>
               ))}
             <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
               {virtualizer.getVirtualItems().map((v) => {

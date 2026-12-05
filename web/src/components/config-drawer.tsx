@@ -183,7 +183,7 @@ function ThemeConfig() {
         title={t('config.theme')}
         showReset={theme !== defaultTheme}
         onReset={() => setTheme(defaultTheme)}
-        resetAriaLabel={t('config.reset')}
+        resetAriaLabel={t('config.resetTheme')}
       />
       <Radio
         value={theme}
@@ -228,7 +228,7 @@ function SidebarConfig() {
         title={t('config.sidebar')}
         showReset={defaultVariant !== variant}
         onReset={() => setVariant(defaultVariant)}
-        resetAriaLabel={t('config.reset')}
+        resetAriaLabel={t('config.resetSidebar')}
       />
       <Radio
         value={variant}
@@ -280,7 +280,7 @@ function LayoutConfig() {
           setOpen(true)
           setCollapsible(defaultCollapsible)
         }}
-        resetAriaLabel={t('config.reset')}
+        resetAriaLabel={t('config.resetLayout')}
       />
       <Radio
         value={radioState}
@@ -332,7 +332,7 @@ function DirConfig() {
         title={t('config.direction')}
         showReset={defaultDir !== dir}
         onReset={() => setDir(defaultDir)}
-        resetAriaLabel={t('config.reset')}
+        resetAriaLabel={t('config.resetDirection')}
       />
       <Radio
         value={dir}

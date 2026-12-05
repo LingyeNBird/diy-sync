@@ -1,16 +1,25 @@
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { ArrowRight, ArrowUpCircle, Columns2, Copy, FolderSync, Plus, ShieldCheck, Terminal } from 'lucide-react'
+import {
+  AlertTriangle,
+  ArrowRight,
+  ArrowUpCircle,
+  Columns2,
+  Copy,
+  FolderSync,
+  Plus,
+  ShieldCheck,
+  Terminal,
+} from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { ago, formatRate, isNewerVersion } from '@/lib/format'
+import { remember } from '@/lib/page-state'
 import { useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { api } from '@/api/client'
 import { useData } from '@/api/data'
 import { copyText } from '@/features/browser/rows'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import {
   Dialog,
   DialogContent,
@@ -21,6 +30,7 @@ import {
 } from '@/components/ui/dialog'
 import { PageShell } from '@/components/page-shell'
 import { OnlineDot, SyncState } from '@/components/status'
+import { NewBindingDialog } from './new-binding-dialog'
 
 export function Connections() {
   const { t } = useTranslation()
@@ -53,91 +63,113 @@ export function Connections() {
           <p className='mt-1 text-sm'>{t('connections.noneHint')}</p>
         </div>
       )}
-      <div className='grid gap-4 lg:grid-cols-2 2xl:grid-cols-3'>
-        {connections.map((c) => {
-          const bs = bindings.filter((b) => b.connectionId === c.id)
-          const kc = conflicts.filter((k) => k.connectionId === c.id).length
-          const outdated = isNewerVersion(server?.version, c.version)
-          return (
-            <Card key={c.id} className='gap-4'>
-              <CardHeader className='flex flex-row items-start gap-3'>
-                <div className='flex size-10 items-center justify-center rounded-lg bg-muted'>
-                  <Terminal className='size-5' />
-                </div>
-                <div className='min-w-0 flex-1 space-y-1'>
-                  <CardTitle className='flex items-center gap-2'>
-                    {c.name}
-                    <OnlineDot online={c.online} />
-                  </CardTitle>
-                  <div className='text-xs text-muted-foreground'>
-                    {c.distro} · <span className='font-mono'>{c.address}</span> · {c.networkMode}
-                    {c.version ? ` · v${c.version}` : ''}
+      {connections.length > 0 && (
+        <div className='overflow-hidden rounded-lg border bg-card'>
+          {connections.map((c) => {
+            const bs = bindings.filter((b) => b.connectionId === c.id)
+            const outdated = isNewerVersion(server?.version, c.version)
+            const moving = c.online && (c.upBps > 0 || c.downBps > 0)
+            return (
+              <section key={c.id} className='border-b last:border-b-0'>
+                {/* The client: who it is, how it is doing, what you can do with it. */}
+                <div className='flex flex-wrap items-center gap-x-3 gap-y-2 bg-muted/40 px-4 py-3'>
+                  <div className='flex size-9 shrink-0 items-center justify-center rounded-md border bg-card'>
+                    <Terminal className='size-4' />
                   </div>
-                </div>
-                <div className='flex flex-wrap items-center justify-end gap-1.5'>
-                  {outdated && server?.version && (
-                    <button
-                      type='button'
-                      onClick={() => void copyText('fdsync upgrade').then(() => toast.success(t('connections.upgradeCopied')))}
-                      title={t('connections.upgradeCopy')}
-                      className='inline-flex items-center gap-1 rounded-full border border-sky-500/40 bg-sky-500/5 px-2 py-0.5 text-xs font-medium text-sky-600 transition-colors hover:bg-sky-500/15 dark:text-sky-400'
-                    >
-                      <ArrowUpCircle className='size-3.5' />
-                      {t('connections.updateAvailable', { version: server.version })}
-                    </button>
-                  )}
-                  {kc > 0 && (
-                    <Badge variant='outline' className='border-amber-500/40 text-amber-600 dark:text-amber-400'>
-                      {t('common.conflicts', { count: kc })}
-                    </Badge>
-                  )}
-                </div>
-              </CardHeader>
-              <CardContent className='space-y-2'>
-                {bs.length === 0 && (
-                  <div className='rounded-md border border-dashed p-4 text-center text-sm text-muted-foreground'>
-                    {t('connections.noBindings')}
-                  </div>
-                )}
-                {bs.map((b) => {
-                  const f = folders.find((x) => x.id === b.folderId)!
-                  return (
-                    <div key={b.id} className='flex items-center gap-3 rounded-md border px-3 py-2'>
-                      <FolderSync className='size-4 text-sky-500' />
-                      <div className='min-w-0 flex-1'>
-                        <div className='text-sm font-medium'>{f.name}</div>
-                        <div className='truncate font-mono text-xs text-muted-foreground'>{b.localPath}</div>
-                      </div>
-                      <SyncState state={c.online ? b.state : 'offline'} className='text-xs' />
+                  <div className='min-w-0 flex-1'>
+                    <div className='flex items-center gap-2'>
+                      <Link
+                        to='/connections/$connectionId'
+                        params={{ connectionId: c.id }}
+                        className='truncate font-medium hover:underline'
+                      >
+                        {c.name}
+                      </Link>
+                      <OnlineDot online={c.online} />
+                      {outdated && server?.version && (
+                        <button
+                          type='button'
+                          onClick={() => void copyText('fdsync upgrade').then(() => toast.success(t('connections.upgradeCopied')))}
+                          title={t('connections.upgradeCopy')}
+                          className='inline-flex items-center gap-1 rounded-full border border-sky-500/40 bg-sky-500/5 px-2 py-0.5 text-xs font-medium text-sky-600 transition-colors hover:bg-sky-500/15 dark:text-sky-400'
+                        >
+                          <ArrowUpCircle className='size-3.5' />
+                          {t('connections.updateAvailable', { version: server.version })}
+                        </button>
+                      )}
                     </div>
-                  )
-                })}
-              </CardContent>
-              <CardFooter className='flex items-center justify-between text-xs text-muted-foreground'>
-                <span className='tabular-nums'>
-                  {c.online
-                    ? `↑ ${formatRate(c.upBps)}  ↓ ${formatRate(c.downBps)}`
-                    : t('connections.lastSeen', { ago: ago(c.lastSeen) })}
-                  {' · '}
-                  {t('connections.inScope', { count: bs.reduce((n, b) => n + b.inScopeCount, 0) })}
-                </span>
-                <div className='flex'>
-                  <Button size='sm' variant='ghost' asChild>
-                    <Link to='/browse' search={{ connection: c.id }}>
-                      <Columns2 /> {t('connections.browse')}
-                    </Link>
-                  </Button>
-                  <Button size='sm' variant='ghost' asChild>
-                    <Link to='/connections/$connectionId' params={{ connectionId: c.id }}>
-                      {t('common.open')} <ArrowRight />
-                    </Link>
-                  </Button>
+                    <div className='truncate text-xs text-muted-foreground'>
+                      {c.online ? null : `${t('connections.lastSeen', { ago: ago(c.lastSeen) })} · `}
+                      {c.distro} · <span className='font-mono'>{c.address}</span> · {c.networkMode}
+                      {c.version ? ` · v${c.version}` : ''}
+                      {moving && (
+                        <span className='tabular-nums'>{` · ↑ ${formatRate(c.upBps)} ↓ ${formatRate(c.downBps)}`}</span>
+                      )}
+                    </div>
+                  </div>
+                  <div className='flex items-center gap-1'>
+                    <NewBindingDialog
+                      connection={c}
+                      trigger={
+                        <Button size='sm' variant='ghost'>
+                          <Plus /> {t('connection.newBinding')}
+                        </Button>
+                      }
+                    />
+                    <Button size='sm' variant='ghost' asChild>
+                      <Link to='/browse' search={{ connection: c.id }}>
+                        <Columns2 /> {t('connections.browse')}
+                      </Link>
+                    </Button>
+                    <Button size='sm' variant='outline' asChild>
+                      <Link to='/connections/$connectionId' params={{ connectionId: c.id }}>
+                        {t('common.open')} <ArrowRight />
+                      </Link>
+                    </Button>
+                  </div>
                 </div>
-              </CardFooter>
-            </Card>
-          )
-        })}
-      </div>
+                {/* Its bindings, one row each. */}
+                {bs.length === 0 && (
+                  <div className='px-4 py-3 ps-16 text-sm text-muted-foreground'>{t('connections.noBindings')}</div>
+                )}
+                <ul className='divide-y'>
+                  {bs.map((b) => {
+                    const f = folders.find((x) => x.id === b.folderId)!
+                    const kc = conflicts.filter((k) => k.connectionId === c.id && k.folderId === b.folderId).length
+                    return (
+                      <li key={b.id}>
+                        <Link
+                          to='/connections/$connectionId'
+                          params={{ connectionId: c.id }}
+                          onClick={() => remember(`conn/${c.id}/tab`, b.id)}
+                          className='flex items-center gap-3 px-4 py-2.5 ps-16 hover:bg-muted/40'
+                        >
+                          <FolderSync className='size-4 shrink-0 text-sky-500' />
+                          <div className='min-w-0 flex-1'>
+                            <div className='text-sm font-medium'>{f.name}</div>
+                            <div className='truncate font-mono text-xs text-muted-foreground'>{b.localPath}</div>
+                          </div>
+                          <span className='hidden text-xs text-muted-foreground tabular-nums sm:block'>
+                            {t('connections.inScope', { count: b.inScopeCount })}
+                          </span>
+                          {kc > 0 && c.online ? (
+                            <span className='inline-flex w-32 items-center justify-end gap-1.5 text-sm text-amber-600 dark:text-amber-400'>
+                              <AlertTriangle className='size-4' />
+                              {t('common.conflicts', { count: kc })}
+                            </span>
+                          ) : (
+                            <SyncState state={c.online ? b.state : 'offline'} className='w-32 justify-end' />
+                          )}
+                        </Link>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </section>
+            )
+          })}
+        </div>
+      )}
     </PageShell>
   )
 }
