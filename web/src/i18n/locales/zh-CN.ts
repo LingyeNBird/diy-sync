@@ -181,6 +181,8 @@ const zhCN: Messages = {
     noBinding: '这个客户端还没有同步任何文件夹。',
     createBinding: '创建绑定',
     mWindows: 'Windows',
+    mWsl: 'WSL',
+    bindingMore: '更多绑定操作',
     mInScope: '同步范围内',
     mSyncing: '同步中',
     mPending: '等待传输',

@@ -4,6 +4,7 @@ import {
   ArrowUpCircle,
   Ban,
   ChevronRight,
+  ChevronsUpDown,
   Columns2,
   FolderPlus,
   GitCompareArrows,
@@ -43,11 +44,12 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { FileTree } from '@/components/file-tree'
 import { PageShell } from '@/components/page-shell'
@@ -112,11 +114,6 @@ export function ConnectionDetail({ connectionId }: { connectionId: string }) {
               <ArrowUpCircle /> {t('connections.updateAvailable', { version: server.version })}
             </Button>
           )}
-          <Button variant='outline' size='sm' asChild>
-            <Link to='/browse' search={{ connection: conn.id, binding: active }}>
-              <Columns2 /> {t('connection.openBrowser')}
-            </Link>
-          </Button>
           <RenameDialog conn={conn} />
           <Button variant='outline' size='sm' className='text-destructive' onClick={() => setRevoke(true)}>
             <Unplug /> {t('common.revoke')}
@@ -133,41 +130,76 @@ export function ConnectionDetail({ connectionId }: { connectionId: string }) {
           </code>
         </div>
       )}
-      <div className='flex flex-wrap items-center gap-3'>
-        <Tabs value={active} onValueChange={setActive}>
-          <TabsList>
-            {bs.map((b) => {
-              const f = folders.find((x) => x.id === b.folderId)!
-              return (
-                <TabsTrigger key={b.id} value={b.id} className='gap-2'>
-                  <span className='font-medium'>{f.name}</span>
-                  <span className='hidden font-mono text-xs text-muted-foreground md:inline'>{b.localPath}</span>
-                </TabsTrigger>
-              )
-            })}
-          </TabsList>
-        </Tabs>
-        <NewBindingDialog
-          connection={conn}
-          trigger={
-            <Button variant='ghost' size='sm'>
-              <Plus /> {t('connection.newBinding')}
+      {binding && bindingFolder && (
+        <div className='space-y-1.5'>
+          <div className='flex flex-wrap items-center gap-2'>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant='outline' size='sm' className='max-w-full font-medium'>
+                  <span className='truncate'>{bindingFolder.name}</span>
+                  <ChevronsUpDown className='text-muted-foreground' />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align='start' className='min-w-72 max-w-[min(40rem,90vw)]'>
+                <DropdownMenuRadioGroup value={binding.id} onValueChange={setActive}>
+                  {bs.map((b) => {
+                    const f = folders.find((x) => x.id === b.folderId)
+                    return (
+                      <DropdownMenuRadioItem key={b.id} value={b.id}>
+                        <div className='flex min-w-0 flex-col'>
+                          <span className='font-medium'>{f?.name ?? b.folderId}</span>
+                          <span className='truncate font-mono text-xs text-muted-foreground'>{b.localPath}</span>
+                        </div>
+                      </DropdownMenuRadioItem>
+                    )
+                  })}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <Button variant='outline' size='sm' asChild>
+              <Link to='/browse' search={{ connection: conn.id, binding: binding.id }}>
+                <Columns2 /> {t('connection.openBrowser')}
+              </Link>
             </Button>
-          }
-        />
-        {binding && (
-          <Button
-            variant='ghost'
-            size='sm'
-            className='text-destructive'
-            disabled={!conn.online}
-            title={conn.online ? undefined : t('connection.unbindOffline')}
-            onClick={() => setUnbinding('confirm')}
-          >
-            <Link2Off /> {t('connection.unbind')}
-          </Button>
-        )}
-      </div>
+            <NewBindingDialog
+              connection={conn}
+              trigger={
+                <Button variant='ghost' size='sm'>
+                  <Plus /> {t('connection.newBinding')}
+                </Button>
+              }
+            />
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant='ghost' size='sm' className='size-8 p-0' aria-label={t('connection.bindingMore')}>
+                  <MoreHorizontal />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align='start'>
+                <DropdownMenuItem variant='destructive' disabled={!conn.online} onClick={() => setUnbinding('confirm')}>
+                  <Link2Off /> {t('connection.unbind')}
+                </DropdownMenuItem>
+                {!conn.online && (
+                  <DropdownMenuLabel className='max-w-64 text-xs font-normal text-muted-foreground'>
+                    {t('connection.unbindOffline')}
+                  </DropdownMenuLabel>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+          <div className='flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground'>
+            <span>{t('connection.mWindows')}</span>
+            <span className='min-w-0 truncate font-mono' title={bindingFolder.winPath}>
+              {bindingFolder.winPath}
+            </span>
+            <span aria-hidden>↔</span>
+            <span>{t('connection.mWsl')}</span>
+            <span className='min-w-0 truncate font-mono' title={binding.localPath}>
+              {binding.localPath}
+            </span>
+          </div>
+        </div>
+      )}
 
       {binding ? (
         <BindingView
@@ -299,8 +331,8 @@ function BindingView({ binding, folder, conn }: { binding: Binding; folder: Sync
   return (
     <div className='flex min-h-0 flex-1 flex-col gap-4'>
       <div className='grid grid-cols-2 gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-3 xl:grid-cols-6'>
-        <Metric label={t('connection.mWindows')} value={totals.win} sub={folder.winPath} mono />
-        <Metric label={conn.name} value={totals.wsl} sub={binding.localPath} mono />
+        <Metric label={t('connection.mWindows')} value={totals.win} />
+        <Metric label={t('connection.mWsl')} value={totals.wsl} />
         <Metric label={t('connection.mInScope')} value={totals.inScope} sub={t('common.rules', { count: ruleCount })} />
         <Metric
           label={t('connection.mSyncing')}
@@ -395,13 +427,11 @@ function Metric({
   label,
   value,
   sub,
-  mono,
   tone,
 }: {
   label: string
   value: number
-  sub: React.ReactNode
-  mono?: boolean
+  sub?: React.ReactNode
   tone?: 'amber' | 'rose'
 }) {
   return (
@@ -416,7 +446,7 @@ function Metric({
       >
         {formatCount(value)}
       </div>
-      <div className={cn('truncate text-xs text-muted-foreground', mono && 'font-mono')}>{sub}</div>
+      {sub != null && <div className='truncate text-xs text-muted-foreground'>{sub}</div>}
     </div>
   )
 }

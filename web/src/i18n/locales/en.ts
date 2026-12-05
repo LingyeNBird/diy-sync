@@ -179,6 +179,8 @@ const en = {
     noBinding: "This client doesn't sync any folder yet.",
     createBinding: 'Create a binding',
     mWindows: 'Windows',
+    mWsl: 'WSL',
+    bindingMore: 'More binding actions',
     mInScope: 'In scope',
     mSyncing: 'Syncing',
     mPending: 'Transfers pending',
