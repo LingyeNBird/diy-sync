@@ -94,7 +94,7 @@ func Abs(root, rel string) string { return filepath.Join(root, filepath.FromSlas
 
 // HashFile returns the BLAKE3-256 hash of a file, hex encoded.
 func HashFile(p string) (string, error) {
-	f, err := os.Open(p)
+	f, err := OpenRead(p)
 	if err != nil {
 		return "", err
 	}

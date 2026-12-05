@@ -55,6 +55,9 @@ type Client struct {
 	// OnBind creates a binding the admin made in the panel (the daemon
 	// starts syncing it and remembers it). nil = not allowed.
 	OnBind func(b Binding) error
+	// OnUnbind removes a binding the admin removed in the panel (the daemon
+	// stops syncing it and forgets it). nil = not allowed.
+	OnUnbind func(folder string) error
 	// RefreshBaseURL re-resolves the server URL (e.g. WSL's default gateway)
 	// after a network error, so a daemon recovers if the host IP changes.
 	RefreshBaseURL func() string
@@ -117,6 +120,8 @@ type Session struct {
 	moves     map[string]*index.Entry // during a pull page: content hash → local file the page deletes
 	moveMu    sync.Mutex
 	lastPurge time.Time
+	closeOnce sync.Once
+	closeErr  error
 }
 
 // Stats counts what one sync round did.
@@ -210,7 +215,35 @@ func (c *Client) hello(ctx context.Context) error {
 	return c.do(ctx, "POST", "/hello", nil, bytes.NewReader(body), nil)
 }
 
-func (s *Session) Close() error { return s.store.Close() }
+// Close closes the session's index (once; later calls do nothing).
+func (s *Session) Close() error {
+	s.closeOnce.Do(func() {
+		s.mu.Lock() // after a running round or admin delete
+		defer s.mu.Unlock()
+		s.closeErr = s.store.Close()
+	})
+	return s.closeErr
+}
+
+// Binding returns what the session syncs.
+func (s *Session) Binding() Binding { return s.b }
+
+// Remove takes a session out of the client (it no longer answers the
+// panel or appears in hello) and closes it. Stop its Run first.
+func (c *Client) Remove(s *Session) error {
+	c.mu.Lock()
+	for i, x := range c.sessions {
+		if x == s {
+			c.sessions = append(c.sessions[:i:i], c.sessions[i+1:]...)
+			break
+		}
+	}
+	c.mu.Unlock()
+	return s.Close()
+}
+
+// Hello tells the server at once which bindings this client has.
+func (c *Client) Hello(ctx context.Context) error { return c.hello(ctx) }
 
 // ---------------------------------------------------------------- HTTP
 

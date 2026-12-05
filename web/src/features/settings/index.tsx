@@ -29,6 +29,10 @@ type ServerSettings = {
   rescanMin: number
   fingerprint: string
   allowToken: boolean
+  /** Scan interval of folders without a watcher, in seconds. */
+  pollSec: number
+  pollMin: number
+  pollMax: number
   /** Start at Windows login; absent when the server doesn't run on Windows. */
   autostart?: { enabled: boolean; error?: string }
 }
@@ -43,6 +47,7 @@ export function Settings() {
   const [showToken, setShowToken] = useState(false)
   const [confirmRegen, setConfirmRegen] = useState(false)
   const [trashMB, setTrashMB] = useState<string>()
+  const [pollSec, setPollSec] = useState<string>()
   const [pw, setPw] = useState({ current: '', next: '' })
   const reload = () => void qc.invalidateQueries({ queryKey: ['settings'] })
 
@@ -241,9 +246,43 @@ export function Settings() {
             <CardTitle className='text-base'>{t('settings.scanning')}</CardTitle>
             <CardDescription>{t('settings.scanningDesc')}</CardDescription>
           </CardHeader>
-          <CardContent className='grid gap-4 sm:grid-cols-2'>
-            <ReadOnly label={t('settings.batch')} value={s && `${s.scanDelayMs / 1000} s`} />
-            <ReadOnly label={t('settings.rescan')} value={s && `${s.rescanMin} min`} />
+          <CardContent className='grid gap-4'>
+            <div className='space-y-2'>
+              <Label htmlFor='poll-sec'>{t('settings.pollInterval')}</Label>
+              <div className='flex items-center gap-2'>
+                <Input
+                  id='poll-sec'
+                  className='w-24 tabular-nums'
+                  inputMode='numeric'
+                  value={pollSec ?? String(s?.pollSec ?? '')}
+                  onChange={(e) => setPollSec(e.target.value.replace(/\D/g, ''))}
+                />
+                <span className='text-sm text-muted-foreground'>s</span>
+                <Button
+                  size='sm'
+                  className='ms-2'
+                  disabled={pollSec === undefined || pollSec === ''}
+                  onClick={() =>
+                    api('PUT', '/api/settings', {
+                      pollSec: Math.min(Math.max(Number(pollSec), s?.pollMin ?? 2), s?.pollMax ?? 3600),
+                    }).then(() => {
+                      setPollSec(undefined)
+                      reload()
+                      toast.success(t('common.saved'))
+                    }, failed(t))
+                  }
+                >
+                  {t('common.save')}
+                </Button>
+              </div>
+              <p className='text-xs text-muted-foreground'>
+                {t('settings.pollIntervalNote', { min: s?.pollMin ?? 2, max: s?.pollMax ?? 3600 })}
+              </p>
+            </div>
+            <div className='grid gap-4 sm:grid-cols-2'>
+              <ReadOnly label={t('settings.batch')} value={s && `${s.scanDelayMs / 1000} s`} />
+              <ReadOnly label={t('settings.rescan')} value={s && `${s.rescanMin} min`} />
+            </div>
           </CardContent>
         </Card>
 

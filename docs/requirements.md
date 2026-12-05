@@ -77,6 +77,7 @@ Each side keeps one index entry per file and per folder:
 
 ### 5.2 Detecting changes
 - `fsnotify` watchers (inotify on Linux, ReadDirectoryChangesW on Windows). Changes are batched with a 1 s delay (configurable).
+- On Windows each sync folder chooses: **scan periodically** (the default; every 10 s, a panel setting, 2 to 3600 s) or **watch** (ReadDirectoryChangesW). A watcher holds a handle on every subfolder, so they can't be renamed, moved or deleted while the server runs; periodic scans keep nothing open between scans and skip files another program has locked.
 - A periodic full rescan (default 60 min) catches anything the watchers missed. If the inotify watch limit is hit, the client logs it and the panel shows a warning with the `sysctl` fix.
 - Before hashing, mtime + size are compared to skip unchanged files.
 - Files received from the other side are written to a temp file in the staging folder (§8), hash-checked, fsynced, then renamed into place. The index records the file as it is on disk after the rename, so the next scan sees no change and nothing is sent back (no echo loop).

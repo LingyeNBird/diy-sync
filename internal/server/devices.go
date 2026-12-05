@@ -181,6 +181,24 @@ func (r *registry) revoke(id string) {
 	}
 }
 
+// unbind forgets one of a device's bindings and returns its local folder.
+func (r *registry) unbind(id, folder string) (root string, ok bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	d := r.devs[id]
+	if d == nil {
+		return "", false
+	}
+	for i, b := range d.Bindings {
+		if b.Folder == folder {
+			d.Bindings = append(d.Bindings[:i:i], d.Bindings[i+1:]...)
+			r.saveLocked()
+			return b.Root, true
+		}
+	}
+	return "", false
+}
+
 // sharedBlocked reports whether a device may not use the shared token:
 // it is paired (it has its own token) or the admin revoked it.
 func (r *registry) sharedBlocked(id string) bool {

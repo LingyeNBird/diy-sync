@@ -154,6 +154,7 @@ const (
 	ReqDelete  = "delete"
 	ReqList    = "list" // the panel browses the client's folders to create a binding
 	ReqBind    = "bind"
+	ReqUnbind  = "unbind"  // stop syncing Folder on this client (files stay)
 	ReqTrash   = "trash"   // list the kept versions of every binding
 	ReqRestore = "restore" // put a kept version back
 	// HeaderError carries a client's failure to answer a Request.

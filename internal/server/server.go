@@ -40,6 +40,11 @@ type FolderConfig struct {
 	ConflictPolicy string `json:"conflictPolicy,omitempty"`
 	Paused         bool   `json:"paused,omitempty"`
 	Name           string `json:"name,omitempty"` // display name in the panel; "" = the ID
+	// Watch keeps a watcher on the folder (changes are seen within about a
+	// second, but Windows then holds a handle on every subfolder, so they
+	// can't be renamed or moved). Off: the folder is scanned every
+	// PollSeconds and nothing is kept open between scans.
+	Watch bool `json:"watch,omitempty"`
 	// Hidden: paths the panel's file browser doesn't show (a view setting
 	// only, sync ignores it), by side: "windows" or "wsl:<connection>".
 	Hidden map[string][]string `json:"hidden,omitempty"`
@@ -64,6 +69,9 @@ type Config struct {
 	PauseAll    bool            `json:"pauseAll,omitempty"`
 	PausedUntil time.Time       `json:"pausedUntil,omitzero"`
 	Clipboard   ClipboardConfig `json:"clipboard,omitzero"`
+	// PollSeconds is how often folders without a watcher are scanned
+	// (default 10).
+	PollSeconds *int `json:"pollSeconds,omitempty"`
 
 	// Not stored in the file.
 	// Autostart starts the server at Windows login (nil = not supported here).
@@ -73,8 +81,15 @@ type Config struct {
 	Restart      func()        `json:"-"`
 	DataDir      string        `json:"-"`
 	ScanDelay    time.Duration `json:"-"` // watcher batching; default 1 s
-	RescanPeriod time.Duration `json:"-"` // full rescan; default 60 min
+	RescanPeriod time.Duration `json:"-"` // full rescan of watched folders; default 60 min
 }
+
+// Poll interval limits for folders without a watcher.
+const (
+	DefaultPollSeconds = 10
+	MinPollSeconds     = 2
+	MaxPollSeconds     = 3600
+)
 
 // Server is a running server.
 type Server struct {
@@ -201,7 +216,9 @@ func (s *Server) openFolder(fc FolderConfig) (*folder, error) {
 		policy:  fc.ConflictPolicy,
 		paused:  fc.Paused,
 		name:    fc.Name,
+		watch:   fc.Watch,
 		changed: make(chan struct{}),
+		reconf:  make(chan struct{}, 1),
 	}
 	if err := f.setRules(fc.Rules); err != nil {
 		store.Close()
@@ -380,23 +397,72 @@ func (s *Server) Watch(ctx context.Context) {
 	}()
 }
 
-func (s *Server) watchFolder(ctx context.Context, f *folder) {
-	events, err := watch.Watch(ctx, f.side.Root, s.cfg.ScanDelay, s.log)
-	if err != nil {
-		s.log.Warn("watcher unavailable; relying on periodic rescans", "folder", f.id, "err", err)
+// pollInterval is how often folders without a watcher are scanned.
+func (s *Server) pollInterval() time.Duration {
+	s.cfgMu.Lock()
+	defer s.cfgMu.Unlock()
+	n := DefaultPollSeconds
+	if s.cfg.PollSeconds != nil {
+		n = min(max(*s.cfg.PollSeconds, MinPollSeconds), MaxPollSeconds)
 	}
-	rescan := time.NewTicker(s.cfg.RescanPeriod)
-	defer rescan.Stop()
+	return time.Duration(n) * time.Second
+}
+
+// reconfigureAll makes every folder's loop pick up a new poll interval.
+func (s *Server) reconfigureAll() {
+	for _, f := range s.folderList() {
+		f.reconfigure()
+	}
+}
+
+// watchFolder keeps a folder's index up to date until ctx ends: with a
+// watcher (plus a full rescan every RescanPeriod), or, without one, by
+// scanning every poll interval. A scan only opens a directory or a file
+// for as long as it reads it, and skips files another program holds
+// locked (the next scan gets them). The loop starts over when the
+// folder's mode or the poll interval changes.
+func (s *Server) watchFolder(ctx context.Context, f *folder) {
+	for ctx.Err() == nil {
+		live := f.watching()
+		wctx, stop := context.WithCancel(ctx)
+		var events <-chan struct{}
+		period := s.pollInterval()
+		if live {
+			period = s.cfg.RescanPeriod
+			var err error
+			if events, err = watch.Watch(wctx, f.side.Root, s.cfg.ScanDelay, s.log); err != nil {
+				s.log.Warn("watcher unavailable; scanning periodically instead", "folder", f.id, "err", err)
+				period = s.pollInterval()
+			}
+		}
+		s.log.Info("folder change detection", "folder", f.id, "watcher", events != nil, "scan every", period)
+		s.scanLoop(wctx, f, events, period)
+		stop() // closes the watcher and its handles
+	}
+}
+
+// scanLoop scans on watcher events and period after the previous scan,
+// until ctx ends or the folder is reconfigured.
+func (s *Server) scanLoop(ctx context.Context, f *folder, events <-chan struct{}, period time.Duration) {
+	t := time.NewTimer(period)
+	defer t.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-events:
-		case <-rescan.C:
+		case <-f.reconf:
+			return
+		case _, ok := <-events:
+			if !ok {
+				events = nil
+				continue
+			}
+		case <-t.C:
 		}
 		if err := f.Scan(ctx); err != nil && ctx.Err() == nil {
 			s.log.Error("scan", "folder", f.id, "err", err)
 		}
+		t.Reset(period) // Go 1.23+: no stale tick survives a Reset
 	}
 }
 

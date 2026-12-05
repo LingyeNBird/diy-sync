@@ -161,6 +161,7 @@ func (s *Server) PanelHandler() http.Handler {
 	mux.HandleFunc("GET /api/windirs", authed(s.apiWinDirs))
 	mux.HandleFunc("POST /api/folders", authed(s.apiAddFolder))
 	mux.HandleFunc("POST /api/connections/{id}/bindings", authed(s.apiBind))
+	mux.HandleFunc("DELETE /api/connections/{id}/bindings/{folder}", authed(s.apiUnbind))
 	mux.HandleFunc("GET /api/clipboard", authed(s.apiClipboardList))
 	mux.HandleFunc("GET /api/clipboard/{id}", authed(s.apiClipboardImage))
 	mux.HandleFunc("POST /api/clipboard/upload", authed(s.apiClipboardUpload))
@@ -430,6 +431,7 @@ func (s *Server) apiOverview(w http.ResponseWriter, _ *http.Request) {
 		ConflictPolicy string              `json:"conflictPolicy"`
 		Paused         bool                `json:"paused"` // this folder itself (state is also "paused" under Pause all)
 		Hidden         map[string][]string `json:"hidden"` // not shown in the file browser, by side
+		Watch          bool                `json:"watch"`  // a watcher instead of periodic scans
 	}
 	type bindingOut struct {
 		ID           string    `json:"id"`
@@ -482,7 +484,7 @@ func (s *Server) apiOverview(w http.ResponseWriter, _ *http.Request) {
 		}
 		f.mu.Unlock()
 		f.mu.Lock()
-		policy, paused := f.policy, f.paused
+		policy, paused, watched := f.policy, f.paused, f.watch
 		f.mu.Unlock()
 		if policy == "" {
 			policy = "ask"
@@ -491,7 +493,7 @@ func (s *Server) apiOverview(w http.ResponseWriter, _ *http.Request) {
 			state = "paused"
 		}
 		name := f.displayName()
-		folders = append(folders, folderOut{id, name, f.side.Root, rulesSrc, f.exclusions(s.reg.name), files, bytes, state, policy, paused, s.hiddenOf(id)})
+		folders = append(folders, folderOut{id, name, f.side.Root, rulesSrc, f.exclusions(s.reg.name), files, bytes, state, policy, paused, s.hiddenOf(id), watched})
 		for _, d := range devs {
 			for _, b := range d.Bindings {
 				if b.Folder != id {
@@ -856,6 +858,43 @@ func (s *Server) apiBind(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// apiUnbind asks a client to stop syncing a folder. The files stay on both
+// sides; the client forgets the binding (and its index), the server the
+// client's versions waiting for upload and its conflicts in that folder.
+func (s *Server) apiUnbind(w http.ResponseWriter, r *http.Request) {
+	dev, id := r.PathValue("id"), r.PathValue("folder")
+	f := s.folder(id)
+	if f == nil {
+		writeErr(w, http.StatusNotFound, errors.New("no such folder"))
+		return
+	}
+	// Its path, for the activity log: the client's hello may drop the
+	// binding before its answer arrives.
+	root := ""
+	for _, d := range s.reg.list() {
+		for _, b := range d.Bindings {
+			if d.ID == dev && b.Folder == id {
+				root = b.Root
+			}
+		}
+	}
+	if _, err := s.broker.ask(r.Context(), dev, protocol.Request{Kind: protocol.ReqUnbind, Folder: id}); err != nil {
+		code := http.StatusBadGateway
+		if errors.Is(err, errNoAnswer) {
+			code = http.StatusGatewayTimeout
+		}
+		writeErr(w, code, err)
+		return
+	}
+	s.reg.unbind(dev, id) // in case the hello hasn't come
+	if err := f.forgetDevice(dev); err != nil {
+		s.log.Warn("forget device", "folder", id, "device", dev, "err", err)
+	}
+	s.ev.add(Event{Kind: "scope", Admin: true, FolderID: id, ConnectionID: dev, Path: root, Code: "bindingRemoved",
+		Params: map[string]any{"name": s.reg.name(dev), "path": root}})
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // ---------------------------------------------------------------- settings
 
 type settingsOut struct {
@@ -872,6 +911,9 @@ type settingsOut struct {
 	RescanMin   int64         `json:"rescanMin"`
 	Fingerprint string        `json:"fingerprint"` // "" = plain HTTP
 	AllowToken  bool          `json:"allowToken"`
+	PollSec     int           `json:"pollSec"` // scan interval of folders without a watcher
+	PollMin     int           `json:"pollMin"`
+	PollMax     int           `json:"pollMax"`
 }
 
 type autostartOut struct {
@@ -886,6 +928,8 @@ func (s *Server) apiSettings(w http.ResponseWriter, _ *http.Request) {
 		ScanDelayMs: s.cfg.ScanDelay.Milliseconds(), RescanMin: int64(s.cfg.RescanPeriod.Minutes()),
 	}
 	s.cfgMu.Unlock()
+	out.PollSec = int(s.pollInterval() / time.Second)
+	out.PollMin, out.PollMax = MinPollSeconds, MaxPollSeconds
 	out.Fingerprint = s.fp
 	out.AllowToken = s.allowToken()
 	out.TrashMB = int(s.trash.MaxBytes >> 20)
@@ -906,8 +950,13 @@ func (s *Server) apiSaveSettings(w http.ResponseWriter, r *http.Request) {
 		TrashMB    *int  `json:"trashMB"`
 		AllowToken *bool `json:"allowToken"`
 		Autostart  *bool `json:"autostart"`
+		PollSec    *int  `json:"pollSec"`
 	}
 	if !decode(w, r, &req) {
+		return
+	}
+	if req.PollSec != nil && (*req.PollSec < MinPollSeconds || *req.PollSec > MaxPollSeconds) {
+		writeErr(w, http.StatusBadRequest, fmt.Errorf("the scan interval must be %d to %d seconds", MinPollSeconds, MaxPollSeconds))
 		return
 	}
 	if req.Autostart != nil {
@@ -937,6 +986,14 @@ func (s *Server) apiSaveSettings(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusInternalServerError, err)
 			return
 		}
+	}
+	if req.PollSec != nil {
+		n := *req.PollSec
+		if err := s.updateConfig(func(c *Config) { c.PollSeconds = &n }); err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+		s.reconfigureAll()
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -1015,7 +1072,8 @@ func (s *Server) apiFolderOptions(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		ConflictPolicy *string `json:"conflictPolicy"`
 		Paused         *bool   `json:"paused"`
-		Name           *string `json:"name"` // "" = show the ID
+		Name           *string `json:"name"`  // "" = show the ID
+		Watch          *bool   `json:"watch"` // a watcher, or a scan every poll interval
 	}
 	if !decode(w, r, &req) {
 		return
@@ -1042,7 +1100,8 @@ func (s *Server) apiFolderOptions(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	from := f.displayName()
-	f.setOptions(req.ConflictPolicy, req.Paused, req.Name)
+	wasWatched := f.watching()
+	f.setOptions(req.ConflictPolicy, req.Paused, req.Name, req.Watch)
 	if err := s.updateConfig(func(c *Config) {
 		for i := range c.Folders {
 			if c.Folders[i].ID == f.id {
@@ -1054,6 +1113,9 @@ func (s *Server) apiFolderOptions(w http.ResponseWriter, r *http.Request) {
 				}
 				if req.Name != nil {
 					c.Folders[i].Name = *req.Name
+				}
+				if req.Watch != nil {
+					c.Folders[i].Watch = *req.Watch
 				}
 			}
 		}
@@ -1069,6 +1131,13 @@ func (s *Server) apiFolderOptions(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.ConflictPolicy != nil {
 		s.ev.add(Event{Kind: "scope", Admin: true, FolderID: f.id, Code: "policyChanged"})
+	}
+	if req.Watch != nil && *req.Watch != wasWatched {
+		code := "folderPolled"
+		if *req.Watch {
+			code = "folderWatched"
+		}
+		s.ev.add(Event{Kind: "scope", Admin: true, FolderID: f.id, Code: code})
 	}
 	if req.Name != nil && f.displayName() != from {
 		s.ev.add(Event{Kind: "scope", Admin: true, FolderID: f.id, Code: "folderRenamed", Params: map[string]any{"from": from, "name": f.displayName()}})

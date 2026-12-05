@@ -463,9 +463,13 @@ func (f *folder) displayName() string {
 }
 
 // setOptions changes the conflict policy, pause state and display name.
-func (f *folder) setOptions(policy *string, paused *bool, name *string) {
+func (f *folder) setOptions(policy *string, paused *bool, name *string, watch *bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if watch != nil && *watch != f.watch {
+		f.watch = *watch
+		f.reconfigure()
+	}
 	if name != nil {
 		f.name = *name
 	}
@@ -476,4 +480,59 @@ func (f *folder) setOptions(policy *string, paused *bool, name *string) {
 		f.paused = *paused
 	}
 	f.notifyLocked() // a resumed folder: clients sync at once
+}
+
+// watching reports whether the folder uses a watcher.
+func (f *folder) watching() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.watch
+}
+
+// reconfigure makes watchFolder start over with the current settings.
+func (f *folder) reconfigure() {
+	select {
+	case f.reconf <- struct{}{}:
+	default:
+	}
+}
+
+// forgetDevice drops what the folder keeps for a client whose binding was
+// removed: its tree report, the versions waiting for its content and its
+// open conflicts (each side keeps its own version; nothing is deleted).
+func (f *folder) forgetDevice(device string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.reports, device)
+	delete(f.reportAt, device)
+	delete(f.caseLost, device)
+	err := f.store.Update(func(tx *index.Tx) error {
+		for _, name := range []string{bPending, bConflicts} {
+			b, err := tx.Bucket(name)
+			if err != nil {
+				return err
+			}
+			var gone [][]byte
+			if err := b.ForEach(func(k, v []byte) error {
+				var x struct {
+					Device string `json:"device"`
+				}
+				if json.Unmarshal(v, &x) == nil && x.Device == device {
+					gone = append(gone, append([]byte(nil), k...))
+				}
+				return nil
+			}); err != nil {
+				return err
+			}
+			for _, k := range gone {
+				if err := b.Delete(k); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+	f.rebuildScopeLocked() // its exclusions (e.g. WSL symlinks) no longer apply
+	f.notifyLocked()
+	return err
 }

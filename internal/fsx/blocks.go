@@ -47,7 +47,7 @@ func blockHash(b []byte) string {
 
 // HashFileBlocks hashes a file in one pass: the whole file and its blocks.
 func HashFileBlocks(p string) (Hashes, error) {
-	f, err := os.Open(p)
+	f, err := OpenRead(p)
 	if err != nil {
 		return Hashes{}, err
 	}

@@ -123,6 +123,10 @@ export function useData() {
     approve: (code: string, name: string) => run(api('POST', '/api/pair/approve', { code, name })),
     deny: (code: string) => run(api('POST', '/api/pair/deny', { code })),
     revoke: (connectionId: string) => run(api('POST', `/api/connections/${encodeURIComponent(connectionId)}/revoke`)),
+    unbind: (connectionId: string, folderId: string) =>
+      run(
+        api('DELETE', `/api/connections/${encodeURIComponent(connectionId)}/bindings/${encodeURIComponent(folderId)}`)
+      ),
   }
 }
 

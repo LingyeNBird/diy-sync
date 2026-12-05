@@ -7,6 +7,7 @@ import {
   Columns2,
   FolderPlus,
   GitCompareArrows,
+  Link2Off,
   ListMinus,
   ListPlus,
   MoreHorizontal,
@@ -56,15 +57,17 @@ import { NewBindingDialog } from './new-binding-dialog'
 
 export function ConnectionDetail({ connectionId }: { connectionId: string }) {
   const { t } = useTranslation()
-  const { server, connections, folders, bindings, revoke: revokeConn } = useData()
+  const { server, connections, folders, bindings, revoke: revokeConn, unbind } = useData()
   const navigate = useNavigate()
   const conn = connections.find((c) => c.id === connectionId)
   const bs = bindings.filter((b) => b.connectionId === connectionId)
   const [active, setActive] = usePageState<string | undefined>(`conn/${connectionId}/tab`, () => bs[0]?.id)
   const [revoke, setRevoke] = useState(false)
+  const [unbinding, setUnbinding] = useState<'confirm' | 'busy'>()
 
   if (!conn) return <div className='p-10'>{t('common.unknownConnection')}</div>
   const binding = bs.find((b) => b.id === active)
+  const bindingFolder = binding && folders.find((f) => f.id === binding.folderId)
 
   return (
     <PageShell
@@ -152,6 +155,18 @@ export function ConnectionDetail({ connectionId }: { connectionId: string }) {
             </Button>
           }
         />
+        {binding && (
+          <Button
+            variant='ghost'
+            size='sm'
+            className='text-destructive'
+            disabled={!conn.online}
+            title={conn.online ? undefined : t('connection.unbindOffline')}
+            onClick={() => setUnbinding('confirm')}
+          >
+            <Link2Off /> {t('connection.unbind')}
+          </Button>
+        )}
       </div>
 
       {binding ? (
@@ -167,6 +182,29 @@ export function ConnectionDetail({ connectionId }: { connectionId: string }) {
           <p>{t('connection.noBinding')}</p>
           <NewBindingDialog connection={conn} trigger={<Button>{t('connection.createBinding')}</Button>} />
         </div>
+      )}
+
+      {binding && (
+        <ConfirmDialog
+          open={!!unbinding}
+          onOpenChange={(o) => !o && unbinding !== 'busy' && setUnbinding(undefined)}
+          destructive
+          isLoading={unbinding === 'busy'}
+          title={t('connection.unbindTitle', { folder: bindingFolder?.name ?? binding.folderId, name: conn.name })}
+          desc={t('connection.unbindDesc', { path: binding.localPath })}
+          confirmText={t('connection.unbindConfirm')}
+          handleConfirm={() => {
+            setUnbinding('busy')
+            unbind(conn.id, binding.folderId).then(
+              () => {
+                setUnbinding(undefined)
+                setActive(bs.find((b) => b.id !== binding.id)?.id)
+                toast.success(t('connection.unbound', { path: binding.localPath }))
+              },
+              () => setUnbinding(undefined)
+            )
+          }}
+        />
       )}
 
       <ConfirmDialog

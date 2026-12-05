@@ -232,6 +232,7 @@ func main() {
 	}()
 
 	// Bindings from --bind, plus the ones created in the panel earlier.
+	flagged := append([]client.Binding(nil), bs...)
 	saved := loadBindings(*dataDir)
 	for _, b := range saved {
 		if !hasBinding(bs, b) {
@@ -241,10 +242,11 @@ func main() {
 	if len(bs) == 0 && cmd == "sync" {
 		fatal(errors.New("no bindings: use --bind FOLDER=PATH, or create one in the panel while the daemon runs"))
 	}
-	open := func(b client.Binding) (*client.Session, error) {
+	workDir := func(b client.Binding) string {
 		h := sha256.Sum256([]byte(b.Root))
-		return c.Open(b, filepath.Join(*dataDir, fmt.Sprintf("%s-%s", b.Folder, hex.EncodeToString(h[:4]))))
+		return filepath.Join(*dataDir, fmt.Sprintf("%s-%s", b.Folder, hex.EncodeToString(h[:4])))
 	}
+	open := func(b client.Binding) (*client.Session, error) { return c.Open(b, workDir(b)) }
 	var sessions []*client.Session
 	for _, b := range bs {
 		s, err := open(b)
@@ -278,11 +280,25 @@ func main() {
 
 	log.Info("daemon starting", "device", dev, "server", c.BaseURL, "bindings", len(sessions))
 	var wg sync.WaitGroup
-	start := func(s *client.Session) {
-		wg.Add(1)
-		go func() { defer wg.Done(); s.Run(ctx, *delay, *rescan) }()
+	// Each binding runs with its own context, so one can be stopped alone.
+	type running struct {
+		s    *client.Session
+		stop context.CancelFunc
+		done chan struct{}
 	}
-	var bindMu sync.Mutex
+	var bindMu sync.Mutex // guards runs and saved
+	runs := map[string]*running{}
+	start := func(s *client.Session) { // with bindMu held
+		sctx, cancel := context.WithCancel(ctx)
+		r := &running{s: s, stop: cancel, done: make(chan struct{})}
+		runs[s.Binding().Folder] = r
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer close(r.done)
+			s.Run(sctx, *delay, *rescan)
+		}()
+	}
 	c.OnBind = func(b client.Binding) error { // a binding created in the panel
 		bindMu.Lock()
 		defer bindMu.Unlock()
@@ -298,7 +314,48 @@ func main() {
 		start(s)
 		return nil
 	}
-	go c.ServeRequests(ctx) // previews, deletes and new bindings asked for in the panel
+	c.OnUnbind = func(folder string) error { // a binding removed in the panel
+		bindMu.Lock()
+		defer bindMu.Unlock()
+		r := runs[folder]
+		if r == nil {
+			return fmt.Errorf("folder %q is not bound here", folder)
+		}
+		b := r.s.Binding()
+		r.stop() // the watcher, the long poll and any running round end
+		<-r.done
+		delete(runs, folder)
+		if err := c.Remove(r.s); err != nil {
+			log.Warn("close binding", "folder", folder, "err", err)
+		}
+		// Its index goes too: tombstones the server purges from now on no
+		// longer wait for this binding, so binding the folder again later
+		// must start fresh rather than from the old cursors.
+		if err := os.RemoveAll(workDir(b)); err != nil {
+			log.Warn("remove binding state", "folder", folder, "err", err)
+		}
+		kept := saved[:0]
+		for _, x := range saved {
+			if x.Folder != folder {
+				kept = append(kept, x)
+			}
+		}
+		saved = kept
+		if err := saveBindings(*dataDir, saved); err != nil {
+			log.Warn("save bindings", "err", err)
+		}
+		hctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		_ = c.Hello(hctx) // the server's list changes at once
+		log.Info("binding removed in the panel; the files stay", "folder", folder, "path", b.Root)
+		for _, x := range flagged {
+			if x.Folder == folder {
+				log.Warn("this binding is also given with --bind: it comes back when the daemon starts with that flag again", "folder", folder)
+			}
+		}
+		return nil
+	}
+	go c.ServeRequests(ctx) // previews, deletes and new or removed bindings asked for in the panel
 	sockPath := filepath.Join(*dataDir, "daemon.sock")
 	wg.Add(1)
 	go func() {
@@ -307,9 +364,11 @@ func main() {
 			log.Warn("local ipc stopped", "err", err)
 		}
 	}()
+	bindMu.Lock()
 	for _, s := range sessions {
 		start(s)
 	}
+	bindMu.Unlock()
 	<-ctx.Done()
 	wg.Wait()
 }

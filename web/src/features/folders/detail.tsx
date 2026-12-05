@@ -314,7 +314,7 @@ function Bindings({ folder }: { folder: SyncFolder }) {
 function FolderSettings({ folder }: { folder: SyncFolder }) {
   const { t } = useTranslation()
   const { refresh } = useData()
-  const save = (body: { conflictPolicy?: string; paused?: boolean; name?: string }) =>
+  const save = (body: { conflictPolicy?: string; paused?: boolean; name?: string; watch?: boolean }) =>
     api('PUT', `/api/folders/${encodeURIComponent(folder.id)}/options`, body).then(
       () => {
         refresh()
@@ -326,6 +326,11 @@ function FolderSettings({ folder }: { folder: SyncFolder }) {
     { v: 'ask', title: t('folder.policyAsk'), desc: t('folder.policyAskDesc') },
     { v: 'newest-wins', title: t('folder.policyNewest'), desc: t('folder.policyNewestDesc') },
   ]
+  const detection = [
+    { v: 'poll', title: t('folder.detectPoll'), desc: t('folder.detectPollDesc') },
+    { v: 'watch', title: t('folder.detectWatch'), desc: t('folder.detectWatchDesc') },
+  ]
+  const mode = folder.watch ? 'watch' : 'poll'
   return (
     <div className='grid max-w-3xl gap-4'>
       <FolderName folder={folder} onSave={(name) => save({ name })} />
@@ -342,6 +347,31 @@ function FolderSettings({ folder }: { folder: SyncFolder }) {
                 className={cn(
                   'flex cursor-pointer items-start gap-3 rounded-md border p-3 font-normal',
                   folder.conflictPolicy === o.v && 'border-primary/50 bg-muted/40'
+                )}
+              >
+                <RadioGroupItem value={o.v} className='mt-0.5' />
+                <span>
+                  <span className='block font-medium'>{o.title}</span>
+                  <span className='block text-sm text-muted-foreground'>{o.desc}</span>
+                </span>
+              </Label>
+            ))}
+          </RadioGroup>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle className='text-base'>{t('folder.detectTitle')}</CardTitle>
+          <CardDescription>{t('folder.detectDesc')}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <RadioGroup value={mode} onValueChange={(v) => void save({ watch: v === 'watch' })} className='gap-3'>
+            {detection.map((o) => (
+              <Label
+                key={o.v}
+                className={cn(
+                  'flex cursor-pointer items-start gap-3 rounded-md border p-3 font-normal',
+                  mode === o.v && 'border-primary/50 bg-muted/40'
                 )}
               >
                 <RadioGroupItem value={o.v} className='mt-0.5' />

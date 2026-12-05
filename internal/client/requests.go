@@ -66,6 +66,8 @@ func (c *Client) answer(ctx context.Context, r protocol.Request) {
 			return err
 		case protocol.ReqBind:
 			return c.bind(r.Folder, r.Path)
+		case protocol.ReqUnbind:
+			return c.unbind(r.Folder)
 		case protocol.ReqTrash:
 			var err error
 			body, err = c.trashList()
@@ -177,6 +179,16 @@ func (c *Client) bind(folder, p string) error {
 	}
 	c.mu.Unlock()
 	return c.OnBind(Binding{Folder: folder, Root: p})
+}
+
+func (c *Client) unbind(folder string) error {
+	if c.OnUnbind == nil {
+		return errors.New("this client doesn't accept removing bindings from the panel")
+	}
+	if c.session(folder) == nil {
+		return fmt.Errorf("folder %q is not bound here", folder)
+	}
+	return c.OnUnbind(folder)
 }
 
 // read returns up to limit bytes of a regular file (symlinks are not followed).

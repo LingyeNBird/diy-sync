@@ -25,7 +25,9 @@ import (
 // limit was reached); changes there are only found by periodic rescans.
 var Limited atomic.Bool
 
-// Watch starts watching root recursively. The channel gets a value per batch.
+// Watch starts watching root recursively. The channel gets a value per
+// batch and is closed when ctx ends (the watcher, and every handle it
+// holds, is closed then too).
 func Watch(ctx context.Context, root string, delay time.Duration, log *slog.Logger) (<-chan struct{}, error) {
 	w, err := fsnotify.NewWatcher()
 	if err != nil {
@@ -62,6 +64,7 @@ func Watch(ctx context.Context, root string, delay time.Duration, log *slog.Logg
 	add(root)
 
 	go func() {
+		defer close(out)
 		defer w.Close()
 		var quiet, maxWait <-chan time.Time
 		fire := func() {

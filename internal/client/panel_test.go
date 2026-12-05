@@ -291,6 +291,107 @@ func TestPanelBrowseAndBind(t *testing.T) {
 	}
 }
 
+// Removing a binding in the panel: the client stops and forgets it, the
+// server drops it with its conflicts, and no file is touched.
+func TestPanelUnbind(t *testing.T) {
+	e := newEnv(t, "a/")
+	p := newPanel(t, e)
+	p.login()
+	put(t, e.win, "a/f.txt", "base")
+	c := e.client()
+	c.sync()
+	put(t, e.win, "a/f.txt", "windows edit")
+	put(t, c.root, "a/f.txt", "wsl edit")
+	c.sync()
+	if len(e.conflicts()) != 1 {
+		t.Fatal("expected a conflict")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var removed []string
+	c.c.OnUnbind = func(folder string) error {
+		removed = append(removed, folder)
+		if err := c.c.Remove(c.Session); err != nil {
+			return err
+		}
+		return c.c.Hello(ctx)
+	}
+	go c.c.ServeRequests(ctx)
+	dev := c.c.Device
+
+	if code, _, _ := p.call("DELETE", "/api/connections/"+dev+"/bindings/nope", nil, nil); code != 404 {
+		t.Fatalf("unknown folder: %d", code)
+	}
+	if code, _, b := p.call("DELETE", "/api/connections/"+dev+"/bindings/proj", nil, nil); code != 204 {
+		t.Fatalf("unbind: %d %s", code, b)
+	}
+	if len(removed) != 1 || removed[0] != "proj" {
+		t.Fatalf("removed: %v", removed)
+	}
+	var ov struct {
+		Bindings  []struct{ ID string }
+		Conflicts []struct{ ID string }
+	}
+	p.call("GET", "/api/overview", nil, &ov)
+	if len(ov.Bindings) != 0 || len(ov.Conflicts) != 0 {
+		t.Fatalf("after unbind: %+v", ov)
+	}
+	_, _, act := p.call("GET", "/api/activity", nil, nil)
+	if !strings.Contains(string(act), `"bindingRemoved"`) || !strings.Contains(string(act), c.root) {
+		t.Fatalf("activity lacks the removal with its path: %s", act)
+	}
+	if s, _ := read(e.win, "a/f.txt"); s != "windows edit" {
+		t.Fatalf("Windows file changed: %q", s)
+	}
+	if s, _ := read(c.root, "a/f.txt"); s != "wsl edit" {
+		t.Fatalf("WSL file changed: %q", s)
+	}
+	// Not bound any more: the client refuses.
+	if code, _, _ := p.call("DELETE", "/api/connections/"+dev+"/bindings/proj", nil, nil); code != 502 {
+		t.Fatalf("second unbind: %d", code)
+	}
+}
+
+// Each folder picks a watcher or periodic scans; the scan interval is a setting.
+func TestPanelScanMode(t *testing.T) {
+	e := newEnv(t, "a/")
+	p := newPanel(t, e)
+	p.login()
+	var st struct{ PollSec, PollMin, PollMax int }
+	p.call("GET", "/api/settings", nil, &st)
+	if st.PollSec != server.DefaultPollSeconds || st.PollMin != server.MinPollSeconds || st.PollMax != server.MaxPollSeconds {
+		t.Fatalf("settings: %+v", st)
+	}
+	if code, _, _ := p.call("PUT", "/api/settings", map[string]int{"pollSec": 1}, nil); code != 400 {
+		t.Fatalf("too short an interval: %d", code)
+	}
+	if code, _, _ := p.call("PUT", "/api/settings", map[string]int{"pollSec": 30}, nil); code != 204 {
+		t.Fatalf("set interval: %d", code)
+	}
+	p.call("GET", "/api/settings", nil, &st)
+	if st.PollSec != 30 {
+		t.Fatalf("interval %d, want 30", st.PollSec)
+	}
+
+	var ov struct {
+		Folders []struct {
+			ID    string
+			Watch bool
+		}
+	}
+	p.call("GET", "/api/overview", nil, &ov)
+	if ov.Folders[0].Watch {
+		t.Fatal("folders should scan periodically by default")
+	}
+	if code, _, _ := p.call("PUT", "/api/folders/proj/options", map[string]bool{"watch": true}, nil); code != 204 {
+		t.Fatalf("set watch: %d", code)
+	}
+	p.call("GET", "/api/overview", nil, &ov)
+	if !ov.Folders[0].Watch {
+		t.Fatal("watch not saved")
+	}
+}
+
 func TestPanelSettingsAndAddFolder(t *testing.T) {
 	e := newEnv(t, "a/")
 	p := newPanel(t, e)

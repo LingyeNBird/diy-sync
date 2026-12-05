@@ -67,9 +67,11 @@ type folder struct {
 	caseLost  map[string]map[string]string // device → path refused for a case collision → the Windows path
 	moves     map[string]*index.Entry      // during a push: content hash → local file the batch deletes
 	lastScan  time.Time
-	policy    string // conflict policy: "" (ask) or PolicyNewestWins
-	paused    bool   // the sync API refuses this folder; scans go on
-	name      string // display name; "" = the ID
+	policy    string        // conflict policy: "" (ask) or PolicyNewestWins
+	paused    bool          // the sync API refuses this folder; scans go on
+	name      string        // display name; "" = the ID
+	watch     bool          // a watcher instead of scanning every poll interval
+	reconf    chan struct{} // tells watchFolder to start over (mode or interval changed)
 }
 
 // PolicyNewestWins resolves conflicts automatically in favour of the newer version.

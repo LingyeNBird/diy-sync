@@ -46,6 +46,8 @@ export type SyncFolder = {
   paused: boolean
   /** Not shown in the file browser (view only), by side: "windows" or "wsl:<connection>". */
   hidden: Record<string, string[]>
+  /** Watched for changes (holds the folder open); otherwise scanned every poll interval. */
+  watch: boolean
 }
 
 export type Binding = {
