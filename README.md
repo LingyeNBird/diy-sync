@@ -53,11 +53,18 @@ A taken-over project's `.git` never syncs from then on, in either direction
 as it was. `fdsync repo adopt` lets a running daemon finish a round first, so
 moving `.git` away is never taken for a deletion.
 
-Credentials stay inside fdsync: git run by fdsync uses fdsync gh as its only
-credential helper (whatever ~/.gitconfig or the repository set is dropped;
-`-c credential.*` and the like are refused), and what `fdsync gh auth` would
-write into ~/.gitconfig goes to ~/.config/fdsync/git/config, which only git
-run by fdsync reads, after the usual files. Plain git sees none of it.
+Git run by fdsync has its own config, which plain git never reads: it
+reads what plain git reads first, then the repository's, then
+~/.config/fdsync/git/config, whose values win; `fdsync git config --global`
+(and whatever git or gh would write into ~/.gitconfig) writes that file.
+Credentials stay inside fdsync: under fdsync the credential helpers from
+plain git's config and the repository's are dropped and only those in
+fdsync's git config count (`fdsync git config --global credential....`, for
+GitLab and the like); GitHub always goes through fdsync gh, whose token no
+other helper ever sees. Credential settings anywhere else (the repository,
+another file, `-c`, the system config) are refused, and so is `store`
+without a file in fdsync's folder. The token never goes to a system keyring,
+and gh's cache and state go to fdsync's folders, not ~/.cache/gh and the like.
 
 `fdsync repo drop` asks the server and waits (10 minutes): the dashboard and
 the connection page show the request with a code, and nothing is deleted

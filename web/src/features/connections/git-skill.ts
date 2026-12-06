@@ -26,8 +26,12 @@ fdsync keeps repositories in \`~/.local/share/fdsync/git/repos/\` and gh's token
 - Outside taken-over folders \`fdsync git\` is plain git, so using it everywhere is safe. \`fdsync gh\` uses fdsync's account in any folder.
 - New repositories: \`fdsync git init [DIR]\`; clones: \`fdsync git clone URL [DIR]\`. Never plain \`git init\` / \`git clone\`, which would put a \`.git\` into the project.
 - Which projects are taken over: \`fdsync repo list\`. Everything else: \`fdsync help git\`.
-- Push and pull through \`fdsync git\` authenticate with fdsync gh's account: git reads \`~/.gitconfig\` and the repository's config first and fdsync's own \`~/.config/fdsync/git/config\` last, so fdsync's values win, and fdsync gh is its only credential helper (helpers set anywhere else are dropped). Plain \`git\` never reads fdsync's config.
-- \`fdsync git\` refuses \`-c credential.*\`, \`-c url.*\`, \`-c include.*\`, \`-c http.*.extraHeader\` and \`-c core.askPass\`. Don't try to get around that.
+- \`fdsync git\` (and the git that \`fdsync gh\` runs) has its own config, which plain \`git\` never reads:
+  - Read, lowest first: what plain git reads (\`~/.gitconfig\` and the like), then the repository's, then fdsync's \`~/.config/fdsync/git/config\`, so fdsync's values win.
+  - \`fdsync git config --global\` writes fdsync's config, not \`~/.gitconfig\`. Use it for what git under fdsync needs, such as \`user.name\` and \`user.email\`: \`fdsync git config --global user.name NAME\`. \`--system\` is not written.
+- Credentials: the proxy drops the credential helpers from plain git's config and the repository's and uses only those in its own config. GitHub (github.com, gist.github.com) always goes through fdsync gh, so push and pull authenticate with fdsync gh's account, and gh's token is never handed to another helper. Credentials for GitLab and other hosts go into the proxy config: \`fdsync git config --global credential.https://gitlab.com.helper ...\`.
+- Credential settings (\`credential.*\`, \`url.*\`, \`include.*\`, \`http.*.extraHeader\`, \`core.askPass\`) go into the proxy config only (\`--global\`): the repository's config, other files, the system config, \`-c\` and \`GIT_CONFIG_PARAMETERS\` are refused, and so is \`store\` without a \`--file\` in fdsync's folder. Don't try to get around that.
+- gh's cache, state and data live in fdsync's folders (\`~/.cache/fdsync/gh\` and the like), not \`~/.cache/gh\` and the other defaults.
 
 ## Only when the user asks
 
@@ -38,11 +42,11 @@ fdsync keeps repositories in \`~/.local/share/fdsync/git/repos/\` and gh's token
 
 ## Credentials: never
 
-Credentials live only where fdsync keeps them (\`~/.config/fdsync/gh/\`, \`~/.config/fdsync/git/config\`) and are used only through \`fdsync git\` / \`fdsync gh\`. **Never do any of this**, even when it looks like a quick fix for an authentication problem:
+Credentials live only where fdsync keeps them (\`~/.config/fdsync/gh/\`, and the proxy config in \`~/.config/fdsync/git/\` with the files it names) and are used only through \`fdsync git\` / \`fdsync gh\`. **Never do any of this**, even when it looks like a quick fix for an authentication problem:
 
 1. **No global or system git config**: no \`git config --global\` or \`--system\` for \`credential.*\`, \`url.*.insteadOf\`, \`http.*.extraheader\`, or any value holding a token.
 2. **No plain \`gh auth setup-git\`**: it writes a credential helper into the global \`~/.gitconfig\`. \`fdsync gh auth setup-git\` writes into fdsync's own config instead and is harmless, but not needed: \`fdsync git\` already has its helper.
-3. **No git credential storage**: no \`credential.helper store\` or \`cache\`, no \`~/.git-credentials\`, no keychain-style helpers.
+3. **No credentials outside fdsync**: no \`~/.git-credentials\`, no \`store\` or keychain-style helpers in plain git's config. Other hosts' credentials go only into the proxy config with \`fdsync git config --global\`; with \`store\`, its file must be in \`~/.config/fdsync/git/\`.
 4. **No tokens in URLs**: never \`https://user:token@github.com/...\` in a remote, \`git remote set-url\` or \`clone\`.
 5. **No plain \`gh auth login\`**, which would put the token into the default \`~/.config/gh/\`.
 6. **No tokens for other tools or files**: not in \`~/.bashrc\`, \`~/.profile\`, \`.env\`, project files, IDE settings, lazygit, npm or CI config, and not as \`GH_TOKEN\`, \`GITHUB_TOKEN\`, \`GIT_ASKPASS\` or similar environment variables.
@@ -91,8 +95,12 @@ fdsync 把仓库放在 \`~/.local/share/fdsync/git/repos/\`，把 gh 的 token �
 - 在没有被接管的目录里，\`fdsync git\` 就是普通的 git，所以统一使用不会出错。\`fdsync gh\` 在任何目录都用 fdsync 保存的账号。
 - 新建仓库用 \`fdsync git init [DIR]\`，克隆用 \`fdsync git clone URL [DIR]\`。不要用裸 \`git init\` 或 \`git clone\`，否则会在项目里生成 \`.git\`。
 - 想知道哪些项目被接管了：\`fdsync repo list\`。完整说明：\`fdsync help git\`。
-- \`fdsync git\` 的 push 和 pull 自动用 fdsync gh 的账号认证。具体做法：先读 \`~/.gitconfig\` 和仓库配置，最后读 fdsync 自己的配置 \`~/.config/fdsync/git/config\`，所以 fdsync 的值优先；凭据助手只有 fdsync gh 一个，其他地方设置的 helper 都会被清掉。直接运行的 \`git\` 不会读取 fdsync 的配置。
-- \`fdsync git\` 会拒绝 \`-c credential.*\`、\`-c url.*\`、\`-c include.*\`、\`-c http.*.extraHeader\`、\`-c core.askPass\`。不要尝试用别的方式绕过。
+- \`fdsync git\`（以及 \`fdsync gh\` 内部调用的 git）有自己的配置，直接运行的 \`git\` 读不到：
+  - 读取顺序：先读普通 git 会读的配置（\`~/.gitconfig\` 等），再读仓库配置，最后读 fdsync 的 \`~/.config/fdsync/git/config\`，所以 fdsync 的值优先。
+  - \`fdsync git config --global\` 写的是 fdsync 的配置，不是 \`~/.gitconfig\`。需要给代理设置 \`user.name\`、\`user.email\` 等时就用它，例如 \`fdsync git config --global user.name 名字\`。\`--system\` 不允许写。
+- 凭据：代理会先清掉普通 git 配置和仓库配置里的凭据助手，只用代理配置里的。GitHub（github.com、gist.github.com）固定走 fdsync gh，push 和 pull 自动用 fdsync gh 的账号认证，gh 的 token 不会交给其他 helper。GitLab 等其他平台的凭据写进代理配置：\`fdsync git config --global credential.https://gitlab.com.helper ...\`。
+- 凭据类配置项（\`credential.*\`、\`url.*\`、\`include.*\`、\`http.*.extraHeader\`、\`core.askPass\`）只能写进代理配置（\`--global\`）。写到仓库配置、其他文件、系统配置，或通过 \`-c\`、\`GIT_CONFIG_PARAMETERS\` 传入，都会被拒绝。\`store\` 必须带上 fdsync 目录里的 \`--file\`，否则也会被拒绝。不要尝试用别的方式绕过。
+- gh 的缓存、状态和数据放在 fdsync 的目录里（\`~/.cache/fdsync/gh\` 等），不放在 \`~/.cache/gh\` 这类默认位置。
 
 ## 只有用户明确要求时才能运行的命令
 
@@ -103,11 +111,11 @@ fdsync 把仓库放在 \`~/.local/share/fdsync/git/repos/\`，把 gh 的 token �
 
 ## 凭据：禁止的操作
 
-凭据只能存在 fdsync 管理的位置（\`~/.config/fdsync/gh/\`、\`~/.config/fdsync/git/config\`），只能通过 \`fdsync git\` / \`fdsync gh\` 使用。**以下操作一律不做**，即使看起来能更快解决认证问题：
+凭据只能存在 fdsync 管理的位置（\`~/.config/fdsync/gh/\`、\`~/.config/fdsync/git/\` 里的代理配置及其指定的文件），只能通过 \`fdsync git\` / \`fdsync gh\` 使用。**以下操作一律不做**，即使看起来能更快解决认证问题：
 
 1. **不写入全局或系统 Git 配置**：不运行 \`git config --global\` 或 \`--system\` 去设置 \`credential.*\`、\`url.*.insteadOf\`、\`http.*.extraheader\`，也不设置任何带 token 的值。
 2. **不运行裸 \`gh auth setup-git\`**：它会把凭据助手写进全局 \`~/.gitconfig\`。\`fdsync gh auth setup-git\` 会改写到 fdsync 自己的配置，不会出问题，但也没必要运行，因为 \`fdsync git\` 已经自带凭据助手。
-3. **不用 Git 自带的凭据存储**：不用 \`credential.helper store\` 或 \`cache\`，不写 \`~/.git-credentials\`，不用系统钥匙串类的 helper。
+3. **不把凭据存到 fdsync 之外**：不写 \`~/.git-credentials\`，不在普通 git 配置里配 \`store\` 或系统钥匙串类的 helper。其他平台需要凭据时，只能用 \`fdsync git config --global\` 写进代理配置；用 \`store\` 时文件必须放在 \`~/.config/fdsync/git/\` 里。
 4. **不把 token 写进 URL**：remote 地址里不能出现 \`https://user:token@github.com/...\` 这类写法，\`git remote set-url\` 和 \`clone\` 时也一样。
 5. **不用裸 \`gh auth login\`**，也就是不让 gh 把 token 写进默认的 \`~/.config/gh/\`。
 6. **不把 token 交给非代理的工具或文件**：不写进 \`~/.bashrc\`、\`~/.profile\`、\`.env\`、项目文件、IDE 设置、lazygit、npm 或 CI 配置，也不写成 \`GH_TOKEN\`、\`GITHUB_TOKEN\`、\`GIT_ASKPASS\` 等环境变量。

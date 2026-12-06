@@ -32,6 +32,7 @@ import (
 
 	"fdsync/internal/client"
 	"fdsync/internal/fsx"
+	"fdsync/internal/gitstore"
 	"fdsync/internal/logfile"
 	"fdsync/internal/protocol"
 	"fdsync/internal/update"
@@ -80,6 +81,7 @@ Flags:
 `
 
 func main() {
+	gitstore.RestoreXDG() // started by fdsync gh: the user's XDG folders, not gh's
 	if len(os.Args) < 2 {
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)

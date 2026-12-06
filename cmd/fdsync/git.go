@@ -64,19 +64,38 @@ Where things live:
   repositories   ~/.local/share/fdsync/git/repos   (registry.json next to them)
   gh             ~/.local/share/fdsync/git/bin/gh  (or $FDSYNC_GH)
   gh token       ~/.config/fdsync/gh/hosts.yml     (sign in with: fdsync gh auth login)
-  git config     ~/.config/fdsync/git/config       (read only by git that fdsync runs)
-  ($XDG_DATA_HOME and $XDG_CONFIG_HOME move these, as usual.)
+  git config     ~/.config/fdsync/git/config       ("global" for git run by fdsync)
+  gh's cache, state and data   ~/.cache/fdsync/gh, ~/.local/state/fdsync/gh,
+                 ~/.local/share/fdsync/gh          (not ~/.cache/gh and the like)
+  ($XDG_DATA_HOME, $XDG_CONFIG_HOME, $XDG_STATE_HOME and $XDG_CACHE_HOME move
+  these, as usual.)
+
+Configuration under fdsync:
+  Git run by fdsync (fdsync git, the git that fdsync gh runs) has its own
+  config; plain git never reads it.
+  - Read, lowest first: what plain git reads (/etc/gitconfig,
+    ~/.config/git/config, ~/.gitconfig), then the repository's, then
+    fdsync's git config: its values win.
+  - Written: "fdsync git config --global" (and anything git writes to its
+    global config itself, such as "gh auth setup-git" or "git maintenance
+    register") goes to fdsync's git config, never ~/.gitconfig.
+    "--system" is not written.
 
 Credentials:
-  git run by fdsync reads ~/.gitconfig and the repository's config as usual,
-  then fdsync's git config, so its values win, and uses fdsync gh as its only
-  credential helper: helpers from anywhere else are dropped, and
-  -c credential.* / url.* / include.* / http.*.extraHeader / core.askPass are
-  refused. Plain git never reads fdsync's config or token.
-  "fdsync gh auth ..." writes what gh would put in ~/.gitconfig (setup-git,
-  login's "Authenticate Git with your GitHub credentials?") into fdsync's git
-  config instead, and login / refresh keep the token in hosts.yml above,
-  never a system keyring.
+  - Under fdsync, the credential helpers from plain git's config and the
+    repository's are dropped; only those in fdsync's git config count, set
+    with "fdsync git config --global credential...." (GitLab and the like).
+    GitHub (github.com, gist.github.com) always uses fdsync gh, and gh's
+    token is never handed to another helper.
+  - Refused: credential.*, url.*, include.*, http.*.extraHeader and
+    core.askPass set anywhere but fdsync's git config (the repository's,
+    another --file, the system config, -c, GIT_CONFIG_PARAMETERS), and
+    credential.helper "store" without a --file in fdsync's folder (it would
+    keep passwords in ~/.git-credentials).
+  - "fdsync gh auth login" / "refresh" keep the token in hosts.yml above,
+    never a system keyring; what login writes into git's config
+    ("Authenticate Git with your GitHub credentials?") goes to fdsync's.
+  - Plain git and plain gh never see fdsync's token or config.
 
 Sync:
   A taken-over project's .git never syncs from then on, in either direction
@@ -100,8 +119,12 @@ GUIDE FOR AI ASSISTANTS
     drop waits for the user's approval in the panel: tell them the code; don't
     try to approve it yourself. Ask before anything that overwrites files
     (checkout -- ., reset --hard).
-  - Credentials stay with fdsync. Never write credential, url.*.insteadOf or
-    http.*.extraHeader into the global or system git config, never run plain
+  - "fdsync git config --global" writes fdsync's own git config: use it for
+    settings git under fdsync needs (user.name, user.email, ...).
+  - Credentials stay with fdsync: credentials for other hosts (GitLab and
+    the like) only with "fdsync git config --global credential....".
+    Never write credential, url.*.insteadOf or
+    http.*.extraHeader into plain git's global or system config, never run plain
     "gh auth login" or "gh auth setup-git", never use credential.helper
     store/cache or ~/.git-credentials, never put a token in a remote URL, a
     shell profile, .env, project files, other tools, or GH_TOKEN/GITHUB_TOKEN,
@@ -117,9 +140,17 @@ func gitCmd(args []string) {
 		fatal(err)
 	}
 	if key := credentialOverride(args); key != "" {
-		fatal(fmt.Errorf("fdsync git does not take %s from the command line: credentials come only from fdsync gh (fdsync gh auth login)", key))
+		fatal(fmt.Errorf("fdsync git does not take %s from the command line: put credential settings in fdsync's git config (fdsync git config --global ...)", key))
+	}
+	if key := gitstore.CredentialParams(os.Environ()); key != "" {
+		fatal(fmt.Errorf("fdsync git does not take %s from GIT_CONFIG_PARAMETERS: put credential settings in fdsync's git config (fdsync git config --global ...)", key))
 	}
 	dir, sub, at, explicit := gitTarget(canonicalOr(cwd), args)
+	if sub == "config" {
+		if why := configRefusal(args[at+1:]); why != "" {
+			fatal(errors.New(why))
+		}
+	}
 	if explicit {
 		execGit(nil, args) // --git-dir / --work-tree given: the caller decides
 	}
@@ -146,7 +177,7 @@ func gitCmd(args []string) {
 }
 
 // credentialOverride finds a -c or --config-env option (before the
-// subcommand) that would give git credentials other than fdsync gh's.
+// subcommand) that sets credentials: they belong in fdsync's git config.
 func credentialOverride(args []string) string {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
@@ -173,6 +204,109 @@ func credentialOverride(args []string) string {
 		}
 	}
 	return ""
+}
+
+// configRefusal checks a git config command line (what follows "config").
+// Under fdsync --global is fdsync's own git config; the system config is
+// not written; and credential settings go to fdsync's git config only
+// (--global), since the helpers from every other file are dropped anyway,
+// and "store" only with a --file in fdsync's folder (its default is
+// ~/.git-credentials).
+func configRefusal(args []string) string {
+	valued := map[string]bool{"-f": true, "--file": true, "--blob": true, "--type": true, "--default": true, "--comment": true, "--value": true, "--url": true}
+	writes := map[string]bool{"--add": true, "--replace-all": true, "--unset": true, "--unset-all": true, "--rename-section": true, "--remove-section": true, "-e": true, "--edit": true}
+	reads := map[string]bool{"--get": true, "--get-all": true, "--get-regexp": true, "--get-urlmatch": true, "-l": true, "--list": true, "--get-color": true, "--get-colorbool": true}
+	verbs := map[string]bool{"list": false, "get": false, "set": true, "unset": true, "rename-section": true, "remove-section": true, "edit": true}
+	var pos []string
+	verb, file := "", ""
+	system, global, write, read, section := false, false, false, false, false
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		name, value, hasValue := strings.Cut(a, "=")
+		switch {
+		case a == "--":
+			pos = append(pos, args[i+1:]...)
+			i = len(args)
+		case a == "--system":
+			system = true
+		case a == "--global":
+			global = true
+		case valued[name]:
+			if !hasValue && i+1 < len(args) {
+				i++
+				value = args[i]
+			}
+			if name == "-f" || name == "--file" {
+				file = value
+			}
+		case writes[a]:
+			write = true
+			section = section || a == "--rename-section" || a == "--remove-section"
+		case reads[a]:
+			read = true
+		case strings.HasPrefix(a, "-"):
+		case verb == "" && len(pos) == 0 && isVerb(verbs, a):
+			verb = a
+			write = write || verbs[a]
+			read = read || !verbs[a]
+			section = section || a == "rename-section" || a == "remove-section"
+		default:
+			pos = append(pos, a)
+		}
+	}
+	if !write && !read && len(pos) >= 2 {
+		write = true // git config KEY VALUE
+	}
+	if !write {
+		return ""
+	}
+	if system {
+		return "fdsync git does not write the system config (--global is fdsync's own git config)"
+	}
+	if len(pos) == 0 || !(section && gitstore.CredentialSection(pos[0]) || !section && gitstore.CredentialKey(pos[0])) {
+		return ""
+	}
+	mine := gitstore.GitConfigFile()
+	if !global && (file == "" || absPath(file) != absPath(mine)) {
+		return "fdsync git config sets " + pos[0] + " only in fdsync's own git config: add --global (helpers from other files are not used under fdsync)"
+	}
+	key := strings.ToLower(pos[0])
+	if strings.HasPrefix(key, "credential.") && strings.HasSuffix(key, ".helper") && len(pos) > 1 {
+		h := strings.Fields(pos[1])
+		if len(h) > 0 && (h[0] == "store" || strings.HasSuffix(h[0], "git-credential-store")) {
+			dir := filepath.Dir(mine)
+			f := ""
+			for k, w := range h[1:] {
+				if v, ok := strings.CutPrefix(w, "--file="); ok {
+					f = v
+				} else if w == "--file" && k+2 < len(h) {
+					f = h[k+2]
+				}
+			}
+			if f == "" || !strings.HasPrefix(absPath(f), absPath(dir)+string(filepath.Separator)) {
+				return "credential.helper store keeps passwords in plain text, by default in ~/.git-credentials: under fdsync give it a file in fdsync's folder, e.g. \"store --file " + filepath.Join(dir, "credentials") + "\""
+			}
+		}
+	}
+	return ""
+}
+
+// absPath resolves p (with a leading ~/) as fdsync and git would.
+func absPath(p string) string {
+	if rest, ok := strings.CutPrefix(p, "~/"); ok {
+		home, _ := os.UserHomeDir()
+		p = filepath.Join(home, rest)
+	}
+	a, err := filepath.Abs(p)
+	if err != nil {
+		return p
+	}
+	return canonicalOr(a)
+}
+
+func isVerb(verbs map[string]bool, a string) bool {
+	_, ok := verbs[a]
+	return ok
 }
 
 // gitGlobalsWithValue are git options before the subcommand that take the
@@ -494,11 +628,12 @@ func ghCmd(args []string) {
 }
 
 // ghEnv is the environment (and arguments) fdsync gh runs gh with: the token
-// in fdsync's GH_CONFIG_DIR, git reading fdsync's git config on top of the
-// usual files. For `auth` commands git's global config is fdsync's file, so
-// what gh writes there (login's "Authenticate Git with your GitHub
-// credentials?", setup-git) never reaches ~/.gitconfig, and login and refresh
-// keep the token in GH_CONFIG_DIR rather than a system keyring.
+// in fdsync's GH_CONFIG_DIR; gh's cache, state and data in fdsync's folders,
+// not ~/.cache/gh and the like; and for the git that gh runs, git's config
+// under fdsync (gitstore.WithConfig), so what gh writes into git's global
+// config (setup-git, login's "Authenticate Git with your GitHub
+// credentials?") goes to fdsync's git config, never ~/.gitconfig. Login and
+// refresh keep the token in GH_CONFIG_DIR rather than a system keyring.
 //
 // repo is the taken-over project gh runs in (nil: none): GIT_DIR and
 // GIT_WORK_TREE point the git gh runs at its repository.
@@ -512,22 +647,11 @@ func ghEnv(environ, args []string, repo *gitstore.Repo) ([]string, []string, err
 		}
 		environ = append(kept, "GIT_DIR="+repo.GitDir, "GIT_WORK_TREE="+repo.WorkTree)
 	}
-	env := gitstore.WithConfig(environ)
-	if len(args) == 0 || args[0] != "auth" {
-		return env, args, nil
+	if key := gitstore.CredentialParams(environ); key != "" {
+		return nil, nil, fmt.Errorf("fdsync gh does not take %s from GIT_CONFIG_PARAMETERS: put credential settings in fdsync's git config (fdsync git config --global ...)", key)
 	}
-	file := gitstore.GitConfigFile()
-	if err := gitstore.EnsureDir(filepath.Dir(file)); err != nil {
-		return nil, nil, err
-	}
-	kept := env[:0:0]
-	for _, kv := range env {
-		if !strings.HasPrefix(kv, "GIT_CONFIG_GLOBAL=") {
-			kept = append(kept, kv)
-		}
-	}
-	env = append(kept, "GIT_CONFIG_GLOBAL="+file)
-	if len(args) > 1 && (args[1] == "login" || args[1] == "refresh") && !hasFlag(args[2:], "--insecure-storage") {
+	env := gitstore.GHDirs(gitstore.WithConfig(environ))
+	if len(args) > 1 && args[0] == "auth" && (args[1] == "login" || args[1] == "refresh") && !hasFlag(args[2:], "--insecure-storage") {
 		args = append(append([]string{}, args...), "--insecure-storage")
 	}
 	return env, args, nil

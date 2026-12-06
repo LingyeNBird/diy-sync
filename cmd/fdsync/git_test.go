@@ -80,7 +80,8 @@ func TestCredentialOverride(t *testing.T) {
 func TestGHEnv(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", home)
-	base := []string{"PATH=/bin", "GH_CONFIG_DIR=/elsewhere", "GIT_CONFIG_GLOBAL=/x"}
+	t.Setenv("HOME", home)
+	base := []string{"PATH=/bin", "HOME=" + home, "GH_CONFIG_DIR=/elsewhere", "GIT_CONFIG_GLOBAL=/x", "XDG_CACHE_HOME=/c"}
 	get := func(env []string, k string) (vals []string) {
 		for _, kv := range env {
 			if v, ok := strings.CutPrefix(kv, k+"="); ok {
@@ -96,14 +97,33 @@ func TestGHEnv(t *testing.T) {
 	if g := get(env, "GH_CONFIG_DIR"); len(g) != 1 || g[0] != filepath.Join(home, "fdsync", "gh") {
 		t.Errorf("GH_CONFIG_DIR = %q", g)
 	}
-	if g := get(env, "GIT_CONFIG_GLOBAL"); len(g) != 1 || g[0] != "/x" {
-		t.Errorf("not an auth command: GIT_CONFIG_GLOBAL = %q, want the caller's", g)
+	// The git gh runs writes "global" config into fdsync's (gh auth setup-git).
+	if g := get(env, "GIT_CONFIG_GLOBAL"); len(g) != 1 || g[0] != filepath.Join(home, "fdsync", "git", "config") {
+		t.Errorf("GIT_CONFIG_GLOBAL = %q, want fdsync's git config", g)
+	}
+	// gh's cache, state and data go to fdsync's folders; a fdsync gh starts
+	// gets the user's back.
+	for k, want := range map[string]string{
+		"XDG_CACHE_HOME": "/c/fdsync", "FDSYNC_XDG_CACHE_HOME": "/c",
+		"XDG_STATE_HOME": filepath.Join(home, ".local/state/fdsync"), "FDSYNC_XDG_STATE_HOME": "-",
+		"XDG_DATA_HOME": filepath.Join(home, ".local/share/fdsync"), "FDSYNC_XDG_DATA_HOME": "-",
+	} {
+		if g := get(env, k); len(g) != 1 || g[0] != want {
+			t.Errorf("%s = %q, want %q", k, g, want)
+		}
+	}
+	again, _, _ := ghEnv(env, []string{"pr", "list"}, nil) // gh → git → fdsync gh
+	if g := get(again, "XDG_CACHE_HOME"); len(g) != 1 || g[0] != "/c/fdsync" {
+		t.Errorf("nested: XDG_CACHE_HOME = %q", g)
+	}
+	if g := get(again, "FDSYNC_XDG_CACHE_HOME"); len(g) != 1 || g[0] != "/c" {
+		t.Errorf("nested: the user's cache folder got lost: %q", g)
+	}
+	if _, _, err := ghEnv(append(base, "GIT_CONFIG_PARAMETERS='credential.helper'='store'"), []string{"pr", "list"}, nil); err == nil {
+		t.Error("took credential.helper from GIT_CONFIG_PARAMETERS")
 	}
 
 	env, args, _ = ghEnv(base, []string{"auth", "login", "-h", "github.com"}, nil)
-	if g := get(env, "GIT_CONFIG_GLOBAL"); len(g) != 1 || g[0] != filepath.Join(home, "fdsync", "git", "config") {
-		t.Errorf("auth: GIT_CONFIG_GLOBAL = %q", g)
-	}
 	if args[len(args)-1] != "--insecure-storage" {
 		t.Errorf("login args = %q: the token must stay in GH_CONFIG_DIR", args)
 	}
@@ -129,5 +149,54 @@ func TestGHEnv(t *testing.T) {
 	env, _, _ = ghEnv(append(base, "GIT_DIR=/other.git"), []string{"pr", "list"}, nil)
 	if g := get(env, "GIT_DIR"); len(g) != 1 || g[0] != "/other.git" {
 		t.Errorf("elsewhere: GIT_DIR = %q, want the caller's", g)
+	}
+}
+
+func TestConfigRefusal(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	mine := filepath.Join(home, ".config", "fdsync", "git", "config")
+	creds := filepath.Join(home, ".config", "fdsync", "git", "credentials")
+	for _, c := range []struct {
+		args   []string
+		refuse bool
+	}{
+		{[]string{"--global", "user.name", "x"}, false}, // fdsync's own git config
+		{[]string{"user.name", "x"}, false},
+		{[]string{"--global", "--get", "credential.helper"}, false},
+		{[]string{"--get-all", "credential.helper"}, false},
+		{[]string{"credential.helper"}, false}, // a read
+		{[]string{"get", "credential.helper"}, false},
+		{[]string{"--list", "--show-origin"}, false},
+		{[]string{"--global", "-e"}, false},
+		{[]string{"--system", "user.name", "x"}, true},
+		{[]string{"--system", "--list"}, false},
+		// Credentials: fdsync's git config only.
+		{[]string{"--global", "credential.https://gitlab.com.helper", "cache --timeout=3600"}, false},
+		{[]string{"--global", "credential.https://gitlab.com.username", "me"}, false},
+		{[]string{"--file", mine, "credential.helper", "cache"}, false},
+		{[]string{"--global", "--add", "url.https://gitlab.example/.insteadOf", "gl:"}, false},
+		{[]string{"credential.helper", "cache"}, true}, // the repository's: not used under fdsync
+		{[]string{"credential.https://github.com.helper", "x"}, true},
+		{[]string{"--unset", "credential.helper"}, true},
+		{[]string{"--global", "--unset", "credential.helper"}, false},
+		{[]string{"set", "http.extraHeader", "Authorization: x"}, true},
+		{[]string{"--file", "/tmp/x", "core.askPass", "/bin/x"}, true},
+		{[]string{"--remove-section", "credential.https://github.com"}, true},
+		{[]string{"--global", "--remove-section", "credential.https://gitlab.com"}, false},
+		{[]string{"rename-section", "include", "x"}, true},
+		{[]string{"--remove-section", "alias"}, false},
+		{[]string{"--type=bool", "core.bare", "false"}, false},
+		// store: plain-text passwords, only in fdsync's folder.
+		{[]string{"--global", "credential.helper", "store"}, true},
+		{[]string{"--global", "credential.helper", "store --file ~/.git-credentials"}, true},
+		{[]string{"--global", "credential.https://gitlab.com.helper", "store --file " + creds}, false},
+		{[]string{"--global", "credential.helper", "store --file=" + creds}, false},
+		{[]string{"--global", "credential.helper", "store --file ~/.config/fdsync/git/credentials"}, false},
+	} {
+		if got := configRefusal(c.args) != ""; got != c.refuse {
+			t.Errorf("configRefusal(%q) refuses = %v, want %v (%s)", c.args, got, c.refuse, configRefusal(c.args))
+		}
 	}
 }

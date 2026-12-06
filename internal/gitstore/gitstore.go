@@ -21,12 +21,10 @@ import (
 	"path"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
 	"fdsync/internal/protocol"
-	"fdsync/internal/update"
 )
 
 // Reason is the auto-exclusion reason of a taken-over project's `.git`.
@@ -62,76 +60,6 @@ func GHConfigDir() string {
 		d = filepath.Join(home, ".config")
 	}
 	return filepath.Join(d, "fdsync", "gh")
-}
-
-// GitConfigFile is fdsync's own git config, $XDG_CONFIG_HOME/fdsync/git/config.
-// Only git run by fdsync reads it (plain git never does), and `fdsync gh
-// auth ...` writes there what gh would put in ~/.gitconfig.
-func GitConfigFile() string {
-	return filepath.Join(filepath.Dir(GHConfigDir()), "git", "config")
-}
-
-// CredentialHelper is the one credential helper git uses under fdsync:
-// fdsync gh, with its token in GHConfigDir.
-func CredentialHelper() string {
-	if testHelper != "" {
-		return testHelper
-	}
-	self, err := update.Executable()
-	if err != nil {
-		return ""
-	}
-	return "!'" + strings.ReplaceAll(self, "'", `'\''`) + "' gh auth git-credential"
-}
-
-var testHelper string // tests: a helper instead of this executable
-
-// WithConfig is env for git run by fdsync. On top of the usual files
-// (system, ~/.gitconfig, the repository's) git reads, as command-line config
-// and so after all of them:
-//
-//  1. fdsync's git config (GitConfigFile), so its values win;
-//  2. an empty credential.helper, which drops every helper read before
-//     (global, repository, or that file), then CredentialHelper as the only one.
-//
-// GIT_CONFIG_COUNT entries env already has stay, before these.
-func WithConfig(env []string) []string {
-	n := 0
-	out := make([]string, 0, len(env)+8)
-	for _, kv := range env {
-		k, v, _ := strings.Cut(kv, "=")
-		switch k {
-		case "GIT_CONFIG_COUNT":
-			n, _ = strconv.Atoi(v)
-			n = max(n, 0)
-			continue
-		case "GH_CONFIG_DIR":
-			continue
-		}
-		out = append(out, kv)
-	}
-	set := func(key, value string) {
-		i := strconv.Itoa(n)
-		out = append(out, "GIT_CONFIG_KEY_"+i+"="+key, "GIT_CONFIG_VALUE_"+i+"="+value)
-		n++
-	}
-	set("include.path", GitConfigFile())
-	set("credential.helper", "")
-	if h := CredentialHelper(); h != "" {
-		set("credential.helper", h)
-	}
-	return append(out, "GIT_CONFIG_COUNT="+strconv.Itoa(n), "GH_CONFIG_DIR="+GHConfigDir())
-}
-
-// CredentialKey reports whether a git config key can carry or fetch
-// credentials, so fdsync git refuses it as -c: credentials come only from
-// WithConfig's helper.
-func CredentialKey(key string) bool {
-	k := strings.ToLower(key)
-	return strings.HasPrefix(k, "credential.") || strings.HasPrefix(k, "url.") ||
-		strings.HasPrefix(k, "include.") || strings.HasPrefix(k, "includeif.") ||
-		(strings.HasPrefix(k, "http.") && strings.HasSuffix(k, ".extraheader")) ||
-		k == "core.askpass"
 }
 
 // EnsureDir creates dir and its parents, owner-only.

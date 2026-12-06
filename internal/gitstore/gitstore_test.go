@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 
@@ -168,11 +169,65 @@ func TestWithConfigWins(t *testing.T) {
 		t.Errorf("the caller's GIT_CONFIG_COUNT entry got lost: %q", got)
 	}
 	if got := user(fd); got != "fdsync-gh" {
-		t.Errorf("credentials under fdsync came from %q, want only fdsync gh", got)
+		t.Errorf("credentials for github.com under fdsync came from %q, want only fdsync gh", got)
+	}
+	// Other hosts: the helpers in fdsync's git config, and only those.
+	gitlab := func(env []string) string {
+		out := git(env, "protocol=https\nhost=gitlab.com\npath=o/r\n\n", "credential", "fill")
+		for _, l := range strings.Split(out, "\n") {
+			if u, ok := strings.CutPrefix(l, "username="); ok {
+				return u
+			}
+		}
+		return ""
+	}
+	if got := gitlab(fd); got != "file" {
+		t.Errorf("credentials for gitlab.com under fdsync came from %q, want fdsync's git config's helper", got)
+	}
+	if got := gitlab(plain); got != "global" {
+		t.Errorf("plain git for gitlab.com used %q, want ~/.gitconfig's helper", got)
+	}
+	// fdsync's config wins over the repository's too; what only ~/.gitconfig
+	// has still applies.
+	git(plain, "", "config", "user.name", "LOCAL")
+	git(plain, "", "config", "--global", "alias.st", "status")
+	if got := git(fd, "", "config", "user.name"); got != "FDSYNC" {
+		t.Errorf("user.name under fdsync = %q, want fdsync's over the repository's", got)
+	}
+	if got := git(fd, "", "config", "alias.st"); got != "status" {
+		t.Errorf("alias.st under fdsync = %q: ~/.gitconfig should still apply", got)
+	}
+	// --global under fdsync is fdsync's git config; ~/.gitconfig stays as it was.
+	before, _ := os.ReadFile(filepath.Join(home, ".gitconfig"))
+	git(fd, "", "config", "--global", "core.editor", "nano")
+	git(fd, "", "config", "--global", "--add", "maintenance.repo", "/r") // like git maintenance register
+	after, _ := os.ReadFile(filepath.Join(home, ".gitconfig"))
+	mine, _ := os.ReadFile(GitConfigFile())
+	if string(before) != string(after) {
+		t.Errorf("--global under fdsync changed ~/.gitconfig:\n%s", after)
+	}
+	if !strings.Contains(string(mine), "editor = nano") || !strings.Contains(string(mine), "repo = /r") {
+		t.Errorf("--global under fdsync did not write fdsync's git config:\n%s", mine)
+	}
+	if got := git(fd, "", "config", "--global", "user.name"); got != "FDSYNC" {
+		t.Errorf("--global user.name under fdsync = %q, want fdsync's", got)
+	}
+	if got := git(plain, "", "config", "core.editor"); got != "" {
+		t.Errorf("plain git sees fdsync's core.editor %q", got)
+	}
+	// git under fdsync starting fdsync again (the credential helper) ends up
+	// with the same config.
+	sorted := func(env []string) string {
+		e := append([]string(nil), env...)
+		sort.Strings(e)
+		return strings.Join(e, "\n")
+	}
+	if again := WithConfig(fd); sorted(again) != sorted(fd) {
+		t.Errorf("WithConfig twice differs:\n%q\n%q", fd, again)
 	}
 
-	if got := git(plain, "", "config", "user.name"); got != "GLOBAL" {
-		t.Errorf("plain git user.name = %q: it must not read fdsync's config", got)
+	if got := git(plain, "", "config", "user.name"); got != "LOCAL" {
+		t.Errorf("plain git user.name = %q, want the repository's: it must not read fdsync's config", got)
 	}
 	if got := user(plain); got != "global-scoped" {
 		t.Errorf("plain git credentials came from %q: it must not see fdsync's", got)
@@ -189,5 +244,35 @@ func TestCredentialKey(t *testing.T) {
 		if CredentialKey(k) != want {
 			t.Errorf("CredentialKey(%q) = %v", k, !want)
 		}
+	}
+}
+
+func TestCredentialParams(t *testing.T) {
+	for v, want := range map[string]string{
+		"'credential.helper'='store'":                  "credential.helper",
+		"'user.name'='x' 'url.https://t@h/.insteadof'": "url.https://t@h/.insteadof",
+		"'http.extraheader=Authorization: x'":          "http.extraheader",
+		"'user.name'='x' 'core.editor'='vi'":           "",
+	} {
+		if got := CredentialParams([]string{"GIT_CONFIG_PARAMETERS=" + v}); got != want {
+			t.Errorf("CredentialParams(%q) = %q, want %q", v, got, want)
+		}
+	}
+}
+
+func TestRestoreXDG(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", "/c/fdsync")
+	t.Setenv("FDSYNC_XDG_CACHE_HOME", "/c")
+	t.Setenv("XDG_STATE_HOME", "/s/fdsync")
+	t.Setenv("FDSYNC_XDG_STATE_HOME", "-")
+	RestoreXDG()
+	if v := os.Getenv("XDG_CACHE_HOME"); v != "/c" {
+		t.Errorf("XDG_CACHE_HOME = %q", v)
+	}
+	if _, ok := os.LookupEnv("XDG_STATE_HOME"); ok {
+		t.Error("XDG_STATE_HOME was unset before fdsync gh and should be again")
+	}
+	if _, ok := os.LookupEnv("FDSYNC_XDG_CACHE_HOME"); ok {
+		t.Error("the marker stayed")
 	}
 }
