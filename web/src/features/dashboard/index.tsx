@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   FolderSync,
   FolderX,
+  GitBranch,
   GitCompareArrows,
   PauseCircle,
   RefreshCw,
@@ -29,7 +30,7 @@ import { ActivityIcon, EventText } from '@/features/activity/activity-icon'
 
 export function Dashboard() {
   const { t } = useTranslation()
-  const { folders, connections, conflicts, pairing, activity, bindings, pause } = useData()
+  const { folders, connections, conflicts, pairing, gitDrops, activity, bindings, pause } = useData()
   const rates = useLiveRates()
   const last = rates[rates.length - 1]
   const online = connections.filter((c) => c.online).length
@@ -49,6 +50,18 @@ export function Dashboard() {
           },
         ]
       : []),
+    ...gitDrops.map((d) => ({
+      key: `drop-${d.id}`,
+      tone: 'amber' as const,
+      icon: GitBranch,
+      title: t('dashboard.gitDrop', { name: connections.find((c) => c.id === d.connectionId)?.name ?? d.connectionId }),
+      text: t('dashboard.gitDropDetail', { path: d.path, count: d.commits, code: d.code }),
+      link: (
+        <Link to='/connections/$connectionId' params={{ connectionId: d.connectionId }}>
+          {t('common.review')}
+        </Link>
+      ),
+    })),
     ...pairing.map((p) => ({
       key: `pair-${p.code}`,
       tone: 'sky' as const,

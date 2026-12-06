@@ -7,6 +7,7 @@ import {
   ChevronsUpDown,
   Columns2,
   FolderPlus,
+  GitBranch,
   GitCompareArrows,
   Link2Off,
   ListMinus,
@@ -14,6 +15,7 @@ import {
   MoreHorizontal,
   Pencil,
   Plus,
+  RefreshCw,
   Trash2,
   Undo2,
   Unplug,
@@ -23,11 +25,11 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { usePageState } from '@/lib/page-state'
-import { ago, isNewerVersion } from '@/lib/format'
+import { ago, formatBytes, isNewerVersion } from '@/lib/format'
 import { annotate, type AnnotatedNode } from '@/lib/status'
-import type { Binding, Connection, GitStatus, ItemStatus, SyncFolder } from '@/lib/types'
+import type { Binding, Connection, GitDrop, ItemStatus, SyncFolder } from '@/lib/types'
 import { api } from '@/api/client'
-import { useTree, useData } from '@/api/data'
+import { useGitInfo, useTree, useData } from '@/api/data'
 import { copyText } from '@/features/browser/rows'
 import {
   Dialog,
@@ -61,7 +63,7 @@ import { NameFilter, StatusFilter } from './tree-filters'
 
 export function ConnectionDetail({ connectionId }: { connectionId: string }) {
   const { t } = useTranslation()
-  const { server, connections, folders, bindings, revoke: revokeConn, unbind } = useData()
+  const { server, connections, folders, bindings, gitDrops, revoke: revokeConn, unbind } = useData()
   const navigate = useNavigate()
   const conn = connections.find((c) => c.id === connectionId)
   const bs = bindings.filter((b) => b.connectionId === connectionId)
@@ -141,7 +143,9 @@ export function ConnectionDetail({ connectionId }: { connectionId: string }) {
           </code>
         </div>
       )}
-      {conn.git && (conn.git.repos.length > 0 || conn.git.gh.installed) && <GitInfo git={conn.git} bindings={bs} />}
+      {(conn.git?.repos.length || conn.git?.gh.installed || gitDrops.some((d) => d.connectionId === conn.id)) && (
+        <GitBlock conn={conn} bindings={bs} />
+      )}
       {binding ? (
         <BindingView
           key={binding.id}
@@ -548,9 +552,12 @@ function RenameDialog({ conn }: { conn: Connection }) {
   )
 }
 
-function GitInfo({ git, bindings }: { git: GitStatus; bindings: Binding[] }) {
+function GitBlock({ conn, bindings }: { conn: Connection; bindings: Binding[] }) {
   const { t } = useTranslation()
-  const { folders } = useData()
+  const { folders, gitDrops } = useData()
+  const [open, setOpen] = useState<string>()
+  const git = conn.git ?? { repos: [], gh: { installed: false } }
+  const drops = gitDrops.filter((d) => d.connectionId === conn.id)
   // The binding (by folder name) a taken-over project lies in, if any.
   const folderOf = (p: string) => {
     let best: Binding | undefined
@@ -575,26 +582,153 @@ function GitInfo({ git, bindings }: { git: GitStatus; bindings: Binding[] }) {
               : t('connection.ghSignedOut', { gh: label })}
         </span>
       </div>
+      {drops.map((d) => (
+        <DropRequest key={d.id} drop={d} />
+      ))}
       {git.repos.length > 0 && (
         <>
           <div className='mt-1 text-muted-foreground'>{t('connection.gitRepos', { count: git.repos.length })}</div>
           <ul className='mt-2 space-y-1'>
             {git.repos.map((r) => {
               const folder = folderOf(r.path)
+              const isOpen = open === r.path
               return (
-                <li key={r.path} className='flex flex-wrap items-baseline gap-x-2'>
-                  <span className='font-mono text-xs'>{r.path}</span>
-                  {folder && (
-                    <Badge variant='outline' className='text-muted-foreground'>
-                      {folder}
-                    </Badge>
-                  )}
-                  <span className='text-xs text-muted-foreground'>{t('connection.gitSince', { ago: ago(r.since) })}</span>
+                <li key={r.path}>
+                  <button
+                    type='button'
+                    className='flex w-full flex-wrap items-baseline gap-x-2 rounded text-start hover:bg-muted/50'
+                    onClick={() => setOpen(isOpen ? undefined : r.path)}
+                    aria-expanded={isOpen}
+                  >
+                    <ChevronRight className={cn('size-3.5 self-center transition-transform', isOpen && 'rotate-90')} />
+                    <span className='font-mono text-xs'>{r.path}</span>
+                    {folder && (
+                      <Badge variant='outline' className='text-muted-foreground'>
+                        {folder}
+                      </Badge>
+                    )}
+                    {r.noRepo && (
+                      <Badge variant='outline' className='text-amber-600 dark:text-amber-400'>
+                        {t('connection.gitNoRepo')}
+                      </Badge>
+                    )}
+                    <span className='text-xs text-muted-foreground'>{t('connection.gitSince', { ago: ago(r.since) })}</span>
+                  </button>
+                  {isOpen && <RepoDetails connectionId={conn.id} path={r.path} online={conn.online} />}
                 </li>
               )
             })}
           </ul>
         </>
+      )}
+    </div>
+  )
+}
+
+function DropRequest({ drop }: { drop: GitDrop }) {
+  const { t } = useTranslation()
+  const { approveDrop, denyDrop } = useData()
+  const [confirm, setConfirm] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const act = (p: Promise<unknown>) => {
+    setBusy(true)
+    void p.finally(() => setBusy(false))
+  }
+  return (
+    <div className='mt-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-amber-900 dark:text-amber-200'>
+      <div className='font-medium'>{t('connection.dropTitle', { path: drop.path })}</div>
+      <div className='mt-0.5 text-xs'>
+        {t('connection.dropDetail', {
+          count: drop.commits,
+          branch: drop.branch || '—',
+          size: formatBytes(drop.bytes),
+          code: drop.code,
+          ago: ago(drop.expiresAt),
+        })}
+      </div>
+      <div className='mt-2 flex gap-2'>
+        <Button size='sm' variant='destructive' disabled={busy} onClick={() => setConfirm(true)}>
+          <Trash2 /> {t('connection.dropApprove')}
+        </Button>
+        <Button size='sm' variant='outline' disabled={busy} onClick={() => act(denyDrop(drop.id))}>
+          {t('connection.dropDeny')}
+        </Button>
+      </div>
+      <ConfirmDialog
+        open={confirm}
+        onOpenChange={setConfirm}
+        destructive
+        title={t('connection.dropConfirmTitle', { code: drop.code })}
+        desc={t('connection.dropConfirmDesc', { path: drop.path, count: drop.commits })}
+        confirmText={t('connection.dropApprove')}
+        handleConfirm={() => {
+          setConfirm(false)
+          act(approveDrop(drop.id))
+        }}
+      />
+    </div>
+  )
+}
+
+function RepoDetails({ connectionId, path, online }: { connectionId: string; path: string; online: boolean }) {
+  const { t } = useTranslation()
+  const q = useGitInfo(connectionId, path)
+  if (!online && !q.data) return <div className='ms-5 mt-1 text-xs text-muted-foreground'>{t('connection.gitOffline')}</div>
+  if (q.isPending) return <div className='ms-5 mt-1 text-xs text-muted-foreground'>{t('connection.gitLoading')}</div>
+  if (q.isError)
+    return <div className='ms-5 mt-1 text-xs text-rose-600 dark:text-rose-400'>{String(q.error.message)}</div>
+  const g = q.data
+  if (g.noRepo) return <div className='ms-5 mt-1 text-xs text-muted-foreground'>{t('connection.gitNoRepoHint')}</div>
+  const head = g.branch ?? (g.head ? t('connection.gitDetached', { hash: g.head.slice(0, 12) }) : t('connection.gitEmpty'))
+  return (
+    <div className='ms-5 mt-1 mb-2 space-y-2'>
+      <div className='flex flex-wrap items-center gap-x-3 gap-y-1 text-xs'>
+        <span className='flex items-center gap-1 font-medium'>
+          <GitBranch className='size-3.5' /> {head}
+        </span>
+        {g.upstream && (
+          <span className='text-muted-foreground'>
+            {t('connection.gitUpstream', { upstream: g.upstream, ahead: g.ahead, behind: g.behind })}
+          </span>
+        )}
+        <span className='text-muted-foreground'>{t('connection.gitChanged', { count: g.changed })}</span>
+        <Button size='sm' variant='ghost' className='h-6 px-2' onClick={() => void q.refetch()} disabled={q.isFetching}>
+          <RefreshCw className={cn('size-3.5', q.isFetching && 'animate-spin')} /> {t('connection.gitRefresh')}
+        </Button>
+      </div>
+      {g.remotes.length > 0 && (
+        <div className='text-xs text-muted-foreground'>
+          {g.remotes.map((r) => (
+            <div key={r.name}>
+              <span className='font-medium text-foreground'>{r.name}</span> <span className='font-mono'>{r.url}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {g.commits.length > 0 && (
+        <div className='max-h-80 overflow-auto rounded border'>
+          <table className='w-full text-xs'>
+            <tbody>
+              {g.commits.map((c) => (
+                <tr key={c.hash} className='border-b last:border-0'>
+                  <td className='px-2 py-1 font-mono text-muted-foreground' title={c.hash}>
+                    {c.hash.slice(0, 7)}
+                  </td>
+                  <td className='px-2 py-1'>
+                    {c.refs && (
+                      <span className='me-1.5 rounded bg-sky-500/10 px-1 text-sky-700 dark:text-sky-300'>{c.refs}</span>
+                    )}
+                    {c.subject}
+                  </td>
+                  <td className='px-2 py-1 whitespace-nowrap text-muted-foreground'>{c.author}</td>
+                  <td className='px-2 py-1 whitespace-nowrap text-muted-foreground' title={c.date}>
+                    {ago(c.date)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </div>
   )

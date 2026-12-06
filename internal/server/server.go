@@ -108,6 +108,7 @@ type Server struct {
 	panel   *panelAuth
 	upd     updates
 	pair    *pairing
+	drops   *gitDrops // fdsync repo drop requests waiting for the admin
 	clip    *clipboardStore
 	clipWin *winClipboardBridge
 	cert    tls.Certificate
@@ -149,6 +150,7 @@ func New(cfg Config, log *slog.Logger) (*Server, error) {
 		ev: ev, reg: newRegistry(cfg.DataDir, ev), broker: newBroker()}
 	s.panel = newPanelAuth(s)
 	s.pair = newPairing()
+	s.drops = newGitDrops()
 	s.clip = newClipboardStore(cfg.Clipboard)
 	s.clipWin = newWinClipboardBridge()
 	if !cfg.PlainHTTP && cfg.DataDir != "" {
@@ -486,6 +488,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST "+p+"/folders/{id}/bundle/get", s.withFolder(s.handleBundleGet))
 	mux.HandleFunc("POST "+p+"/folders/{id}/bundle/put", s.withFolder(s.handleBundlePut))
 	mux.HandleFunc("POST "+p+"/hello", s.handleHello)
+	mux.HandleFunc("POST "+p+"/git/drops", s.handleGitDropStart)
+	mux.HandleFunc("GET "+p+"/git/drops/{id}", s.handleGitDropWait)
 	mux.HandleFunc("GET "+p+"/requests", s.handleRequests)
 	mux.HandleFunc("PUT "+p+"/requests/{rid}", s.handleAnswer)
 	mux.HandleFunc("GET "+p+"/clipboard", s.handleClipboardList)

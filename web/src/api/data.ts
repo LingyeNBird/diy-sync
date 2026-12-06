@@ -5,7 +5,19 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import i18n from '@/i18n'
 import { contentKind, languageFor } from '@/lib/content'
-import type { ActivityEvent, Binding, ClipboardSummary, Conflict, Connection, PairingRequest, Side, SyncFolder, TreeNode } from '@/lib/types'
+import type {
+  ActivityEvent,
+  Binding,
+  ClipboardSummary,
+  Conflict,
+  Connection,
+  GitDrop,
+  GitInfo,
+  PairingRequest,
+  Side,
+  SyncFolder,
+  TreeNode,
+} from '@/lib/types'
 import { api, ApiError, apiResponse } from './client'
 
 export type Resolution = 'windows' | 'wsl' | 'both'
@@ -19,6 +31,7 @@ export type Overview = {
   bindings: Binding[]
   conflicts: ConflictWire[]
   pairing: PairingRequest[]
+  gitDrops: GitDrop[]
   /** Pause all: every folder paused, until a time (none = until resumed). */
   pause: { paused: boolean; until?: string }
   clipboard?: ClipboardSummary
@@ -47,6 +60,7 @@ export const overviewQuery = {
     o.bindings ??= []
     o.conflicts ??= []
     o.pairing ??= []
+    o.gitDrops ??= []
     o.pause ??= { paused: false }
     o.clipboard ??= { count: 0, selected: 0, paused: false }
     sampleRates(o)
@@ -101,6 +115,7 @@ export function useData() {
     bindings: o?.bindings ?? [],
     conflicts,
     pairing: o?.pairing ?? [],
+    gitDrops: o?.gitDrops ?? [],
     pause: o?.pause ?? { paused: false },
     clipboard: o?.clipboard ?? { count: 0, selected: 0, paused: false },
     activity: activity ?? [],
@@ -122,12 +137,25 @@ export function useData() {
       run(api('POST', '/api/delete', { folder: folderId, connection: connectionId, side, paths })),
     approve: (code: string, name: string) => run(api('POST', '/api/pair/approve', { code, name })),
     deny: (code: string) => run(api('POST', '/api/pair/deny', { code })),
+    approveDrop: (id: string) => run(api('POST', `/api/git-drops/${encodeURIComponent(id)}/approve`)),
+    denyDrop: (id: string) => run(api('POST', `/api/git-drops/${encodeURIComponent(id)}/deny`)),
     revoke: (connectionId: string) => run(api('POST', `/api/connections/${encodeURIComponent(connectionId)}/revoke`)),
     unbind: (connectionId: string, folderId: string) =>
       run(
         api('DELETE', `/api/connections/${encodeURIComponent(connectionId)}/bindings/${encodeURIComponent(folderId)}`)
       ),
   }
+}
+
+/** A taken-over project's repository, asked of the client when shown (not polled). */
+export function useGitInfo(connectionId: string, path: string) {
+  return useQuery({
+    queryKey: ['gitinfo', connectionId, path],
+    queryFn: () =>
+      api<GitInfo>('GET', `/api/connections/${encodeURIComponent(connectionId)}/git?path=${encodeURIComponent(path)}`),
+    staleTime: 30_000,
+    retry: false,
+  })
 }
 
 /** A binding's merged two-sided tree. */

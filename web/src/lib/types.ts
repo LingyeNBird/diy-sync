@@ -84,8 +84,36 @@ export type Connection = {
 
 /** What a client reports about `fdsync git` / `fdsync gh` (never a token). */
 export type GitStatus = {
-  repos: { path: string; since: string }[] // projects whose .git fdsync keeps outside the folder
+  repos: { path: string; since: string; noRepo?: boolean }[] // projects whose .git fdsync keeps outside the folder
   gh: { installed: boolean; version?: string; accounts?: { host: string; user: string }[] }
+}
+
+/** A taken-over project's repository, read from the client on demand. */
+export type GitInfo = {
+  path: string
+  noRepo?: boolean
+  branch?: string // absent when detached
+  head?: string
+  upstream?: string
+  ahead: number
+  behind: number
+  changed: number
+  remotes: { name: string; url: string }[]
+  commits: { hash: string; author: string; date: string; subject: string; refs?: string }[]
+}
+
+/** `fdsync repo drop` waiting for the admin: delete a project's git history. */
+export type GitDrop = {
+  id: string
+  code: string
+  connectionId: string
+  path: string
+  managed: boolean
+  branch?: string
+  commits: number
+  bytes: number
+  requestedAt: string
+  expiresAt: string
 }
 
 export type PairingRequest = {
@@ -144,6 +172,7 @@ export type ActivityEvent = {
     | 'disconnect'
     | 'pair'
     | 'restore'
+    | 'git'
   folderId?: string
   connectionId?: string
   path?: string

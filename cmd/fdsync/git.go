@@ -29,6 +29,12 @@ const gitHelpText = `fdsync git / gh / repo — keep a project's git data and gh
   fdsync git clone URL [DIR]      clone; DIR gets the files, the repository stays outside
 
   fdsync repo adopt   [DIR]       take over an existing project: move DIR/.git out of it
+  fdsync repo drop    [DIR]       delete DIR's git history (needs approval in the panel);
+                                  the files stay, DIR stays taken over without a repository
+  fdsync repo attach  URL [REF]   give a taken-over project (or a folder without .git) a new
+                                  repository: fetch URL, HEAD at a branch, tag or commit
+                                  (default: the remote's default branch). Files are not touched;
+                                  how they differ shows in fdsync git status. --dir DIR
   fdsync repo release [DIR]       give it back: move the repository to DIR/.git again
   fdsync repo list    [--json]    list taken-over projects
   fdsync repo gh-install          download the newest gh (checksum-verified) for fdsync gh
@@ -48,8 +54,9 @@ panel as "Managed by fdsync"). A copy already on Windows stays as it was.
 GUIDE FOR AI ASSISTANTS
   In a taken-over project there is no .git, so plain git and gh find nothing.
   Use "fdsync git ..." exactly as you would use "git ...", and "fdsync gh ..."
-  exactly as you would use "gh ...". Don't run "fdsync repo adopt/release"
-  unless the user asks for it.
+  exactly as you would use "gh ...". Don't run "fdsync repo adopt/release/
+  drop/attach" unless the user asks for it; drop waits for the user's
+  approval in the panel and cannot be approved from the command line.
 `
 
 // ---------------------------------------------------------------- fdsync git
@@ -78,6 +85,9 @@ func gitCmd(args []string) {
 	}
 	if !ok {
 		execGit(nil, args)
+	}
+	if repo.GitDir == "" {
+		fatal(fmt.Errorf("%s has no repository (it was dropped): attach one with `fdsync repo attach URL [REF]`, or `fdsync git init`", repo.WorkTree))
 	}
 	execGit(&repo, args)
 }
@@ -256,8 +266,11 @@ func gitInit(dir string, args []string, at int) bool {
 	if len(pos) > 0 {
 		target = resolvePath(dir, pos[0])
 	}
-	if _, ok, err := gitstore.Find(target); err != nil {
+	dropped := false // a taken-over project without repository gets a new one
+	if r, ok, err := gitstore.Find(canonicalOr(target)); err != nil {
 		fatal(err)
+	} else if ok && r.GitDir == "" && r.WorkTree == canonicalOr(target) {
+		dropped = true
 	} else if ok {
 		return false // git init in a taken-over project: re-initializes it
 	}
@@ -295,7 +308,13 @@ func gitInit(dir string, args []string, at int) bool {
 	if err := setupRepo(repo); err != nil {
 		fatal(err)
 	}
-	if err := gitstore.Register(repo); err != nil {
+	var err error
+	if dropped {
+		err = gitstore.SetGitDir(repo.WorkTree, repo.GitDir)
+	} else {
+		err = gitstore.Register(repo)
+	}
+	if err != nil {
 		fatal(err)
 	}
 	return true
@@ -399,6 +418,10 @@ func repoCmd(args []string) {
 		repoAdopt(args[1:])
 	case "release":
 		repoRelease(args[1:])
+	case "drop":
+		repoDrop(args[1:])
+	case "attach":
+		repoAttach(args[1:])
 	case "list", "ls":
 		repoList(args[1:])
 	case "gh-install":
@@ -548,6 +571,16 @@ func repoRelease(args []string) {
 	if _, err := os.Lstat(dotGit); err == nil {
 		fatal(fmt.Errorf("%s exists; move it away first", dotGit))
 	}
+	if repo.GitDir == "" { // dropped: nothing to move back, only the exclusion ends
+		if err := gitstore.Unregister(wt); err != nil {
+			fatal(err)
+		}
+		fmt.Printf("Released %s (it had no repository).\n", wt)
+		if b := bindingOf(wt, dataDir); b != nil {
+			fmt.Printf("If the rules of %s include .git and Windows still has one, it syncs back into this folder.\n", b.Folder)
+		}
+		return
+	}
 	_ = runGit(&repo, wt, "config", "--unset", "core.worktree")
 	_ = runGit(&repo, wt, "config", "--unset-all", credentialKey)
 	if err := os.Rename(repo.GitDir, dotGit); err != nil {
@@ -577,18 +610,19 @@ func repoList(args []string) {
 		GitDir   string    `json:"gitDir"`
 		Since    time.Time `json:"since"`
 		Binding  string    `json:"binding,omitempty"`
+		NoRepo   bool      `json:"noRepo,omitempty"`
 		Problems []string  `json:"problems,omitempty"`
 	}
 	out := []item{}
 	for _, r := range repos {
-		it := item{Path: r.WorkTree, GitDir: r.GitDir, Since: r.Since}
+		it := item{Path: r.WorkTree, GitDir: r.GitDir, Since: r.Since, NoRepo: r.GitDir == ""}
 		if b := bindingOf(r.WorkTree, *dataDir); b != nil {
 			it.Binding = b.Folder
 		}
 		if _, err := os.Stat(r.WorkTree); err != nil {
 			it.Problems = append(it.Problems, "the project folder is missing")
 		}
-		if _, err := os.Stat(r.GitDir); err != nil {
+		if _, err := os.Stat(r.GitDir); err != nil && r.GitDir != "" {
 			it.Problems = append(it.Problems, "the repository is missing")
 		}
 		if _, err := os.Lstat(filepath.Join(r.WorkTree, ".git")); err == nil {
@@ -610,6 +644,9 @@ func repoList(args []string) {
 		fmt.Printf("%s\n  since %s", it.Path, it.Since.Local().Format("2006-01-02 15:04"))
 		if it.Binding != "" {
 			fmt.Printf(" · binding %s", it.Binding)
+		}
+		if it.NoRepo {
+			fmt.Print(" · no repository (fdsync repo attach URL [REF])")
 		}
 		fmt.Println()
 		for _, p := range it.Problems {

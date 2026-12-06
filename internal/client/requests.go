@@ -74,6 +74,10 @@ func (c *Client) answer(ctx context.Context, r protocol.Request) {
 			var err error
 			body, err = c.trashList()
 			return err
+		case protocol.ReqGitInfo:
+			var err error
+			body, err = c.gitInfo(r.Path)
+			return err
 		}
 		s := c.session(r.Folder)
 		if s == nil {

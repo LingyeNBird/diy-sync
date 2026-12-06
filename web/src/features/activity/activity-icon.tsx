@@ -4,6 +4,7 @@ import {
   Ban,
   CheckCheck,
   FilePen,
+  GitBranch,
   GitCompareArrows,
   Link2,
   ListFilter,
@@ -28,6 +29,7 @@ const icons: Record<ActivityEvent['kind'], React.ElementType> = {
   disconnect: Unplug,
   pair: Link2,
   restore: ArchiveRestore,
+  git: GitBranch,
 }
 
 export function ActivityIcon({ event }: { event: ActivityEvent }) {

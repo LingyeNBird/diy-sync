@@ -135,8 +135,61 @@ type GitStatus struct {
 
 // GitRepo is a project whose `.git` fdsync keeps outside the folder.
 type GitRepo struct {
-	Path  string    `json:"path"`  // the project folder (work tree)
-	Since time.Time `json:"since"` // when it was taken over
+	Path   string    `json:"path"`             // the project folder (work tree)
+	Since  time.Time `json:"since"`            // when it was taken over
+	NoRepo bool      `json:"noRepo,omitempty"` // dropped: no repository until `fdsync repo attach`
+}
+
+// GitInfo answers ReqGitInfo: one taken-over project's repository, read on
+// demand for the panel. Remote URLs never carry credentials.
+type GitInfo struct {
+	Path     string      `json:"path"`
+	NoRepo   bool        `json:"noRepo,omitempty"`
+	Branch   string      `json:"branch,omitempty"` // "" when detached or without commits
+	Head     string      `json:"head,omitempty"`   // full commit hash
+	Upstream string      `json:"upstream,omitempty"`
+	Ahead    int         `json:"ahead"`
+	Behind   int         `json:"behind"`
+	Changed  int         `json:"changed"` // paths with uncommitted changes (incl. untracked)
+	Remotes  []GitRemote `json:"remotes"`
+	Commits  []GitCommit `json:"commits"` // newest first, at most GitInfoCommits
+}
+
+// GitInfoCommits is how many commits a GitInfo lists.
+const GitInfoCommits = 50
+
+type GitRemote struct {
+	Name string `json:"name"`
+	URL  string `json:"url"`
+}
+
+type GitCommit struct {
+	Hash    string    `json:"hash"`
+	Author  string    `json:"author"`
+	Date    time.Time `json:"date"`
+	Subject string    `json:"subject"`
+	Refs    string    `json:"refs,omitempty"` // e.g. "HEAD -> main, origin/main"
+}
+
+// GitDropRequest asks the admin to approve `fdsync repo drop`: deleting a
+// project's git history. Nothing is deleted before the panel approves.
+//
+//	POST /git/drops        ← GitDropRequest → GitDropTicket
+//	GET  /git/drops/{id}?wait=30 → GitDropTicket (state changes or the wait ends)
+type GitDropRequest struct {
+	Path    string `json:"path"`
+	Managed bool   `json:"managed"`          // false: a plain .git, taken over before it goes
+	Branch  string `json:"branch,omitempty"` // what is about to be lost, for the admin
+	Commits int    `json:"commits"`
+	Bytes   int64  `json:"bytes"`
+}
+
+// GitDropTicket is the state of a GitDropRequest.
+type GitDropTicket struct {
+	ID      string    `json:"id"`
+	Code    string    `json:"code"`  // shown on both sides, so the admin approves the right one
+	State   string    `json:"state"` // pending | approved | denied | expired
+	Expires time.Time `json:"expiresAt"`
 }
 
 // SyncPathResult answers the daemon's local POST /sync?path=: the bindings
@@ -193,6 +246,7 @@ const (
 	ReqUnbind  = "unbind"  // stop syncing Folder on this client (files stay)
 	ReqTrash   = "trash"   // list the kept versions of every binding
 	ReqRestore = "restore" // put a kept version back
+	ReqGitInfo = "gitinfo" // a taken-over project's repository (Path: its folder) → GitInfo
 	// HeaderError carries a client's failure to answer a Request.
 	HeaderError = "X-Fdsync-Error"
 	// HeaderSize is a file's full size when a read was cut at Limit.

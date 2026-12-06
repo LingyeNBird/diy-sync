@@ -143,8 +143,11 @@ func (s *Server) PanelHandler() http.Handler {
 	mux.HandleFunc("POST /api/delete", authed(s.apiDelete))
 	mux.HandleFunc("GET /api/connections/{id}/dirs", authed(s.apiDirs))
 	mux.HandleFunc("POST /api/connections/{id}/dirs", authed(s.apiMkdir))
+	mux.HandleFunc("GET /api/connections/{id}/git", authed(s.apiGitInfo))
 	mux.HandleFunc("POST /api/pair/approve", authed(s.apiPairApprove))
 	mux.HandleFunc("POST /api/pair/deny", authed(s.apiPairDeny))
+	mux.HandleFunc("POST /api/git-drops/{id}/approve", authed(s.apiGitDropAnswer(true)))
+	mux.HandleFunc("POST /api/git-drops/{id}/deny", authed(s.apiGitDropAnswer(false)))
 	mux.HandleFunc("POST /api/connections/{id}/revoke", authed(s.apiRevoke))
 	mux.HandleFunc("PUT /api/connections/{id}/name", authed(s.apiRenameConnection))
 	mux.HandleFunc("POST /api/folders/{id}/rescan", authed(s.apiRescan))
@@ -530,6 +533,7 @@ func (s *Server) apiOverview(w http.ResponseWriter, _ *http.Request) {
 		"bindings":    bindings,
 		"conflicts":   conflicts,
 		"pairing":     s.pair.pending(),
+		"gitDrops":    s.drops.pending(),
 		"clipboard":   map[string]any{"count": clipCount, "selected": clipSelected, "paused": clipPaused},
 	})
 }

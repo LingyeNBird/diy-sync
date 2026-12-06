@@ -203,7 +203,7 @@ func Status() *protocol.GitStatus {
 	st := &protocol.GitStatus{Repos: []protocol.GitRepo{}}
 	repos, _ := List()
 	for _, r := range repos {
-		st.Repos = append(st.Repos, protocol.GitRepo{Path: r.WorkTree, Since: r.Since})
+		st.Repos = append(st.Repos, protocol.GitRepo{Path: r.WorkTree, Since: r.Since, NoRepo: r.GitDir == ""})
 	}
 	st.GH = ghStatus()
 	return st

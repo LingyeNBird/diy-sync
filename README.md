@@ -44,13 +44,28 @@ fdsync git clone URL [DIR]   # the same for a clone
 fdsync repo gh-install       # the newest gh (checksum-verified), not on PATH
 fdsync gh auth login         # gh's token goes to ~/.config/fdsync/gh, not ~/.config/gh
 fdsync repo list             # taken-over projects; fdsync repo release gives one back
+fdsync repo drop             # delete the git history (the files stay) — only after approval in the panel
+fdsync repo attach URL [REF] # a new repository from URL, HEAD at a branch, tag or commit; files untouched
 ```
 
 A taken-over project's `.git` never syncs from then on, in either direction
 (the panel shows it as "Managed by fdsync"); a copy already on Windows stays
 as it was. `fdsync repo adopt` lets a running daemon finish a round first, so
-moving `.git` away is never taken for a deletion. The connection page shows
-the taken-over projects and gh's version and accounts (never the token).
+moving `.git` away is never taken for a deletion.
+
+`fdsync repo drop` asks the server and waits (10 minutes): the dashboard and
+the connection page show the request with a code, and nothing is deleted
+until the admin approves it there — it cannot be approved from WSL. A plain
+`.git` is taken over before it goes. Afterwards the project stays taken over
+"without repository" (its `.git` stays out of sync) until `fdsync repo attach`
+fetches a remote and points HEAD at the remote's default branch, a branch
+(tracked), a tag or a commit, leaving the files as they are: how they differ
+shows in `fdsync git status`.
+
+The connection page shows the taken-over projects and gh's version and
+accounts (never the token); expanding a project reads its repository on the
+client right then: branch, upstream ahead/behind, uncommitted changes,
+remotes (without credentials) and the last 50 commits.
 `fdsync help git` has the details and a short guide for AI assistants.
 
 ## Install
