@@ -58,6 +58,12 @@ func (c *Client) session(folder string) *Session {
 func (c *Client) answer(ctx context.Context, r protocol.Request) {
 	var body []byte
 	var size int64
+	var after func() // runs once the answer is sent (an upgrade's restart), sent or not
+	defer func() {
+		if after != nil {
+			after()
+		}
+	}()
 	err := func() error {
 		switch r.Kind {
 		case protocol.ReqList:
@@ -78,6 +84,17 @@ func (c *Client) answer(ctx context.Context, r protocol.Request) {
 			var err error
 			body, err = c.gitInfo(r.Path)
 			return err
+		case protocol.ReqUpgrade:
+			if c.OnUpgrade == nil {
+				return errors.New("this client doesn't upgrade from the panel")
+			}
+			from, restart, err := c.OnUpgrade(ctx, r.Version)
+			if err != nil {
+				return err
+			}
+			after = restart
+			body, _ = json.Marshal(protocol.UpgradeResult{From: from, To: r.Version})
+			return nil
 		}
 		s := c.session(r.Folder)
 		if s == nil {

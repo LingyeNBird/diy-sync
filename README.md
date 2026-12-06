@@ -86,6 +86,11 @@ On Windows, download `fdsync-server-windows-amd64.exe` from the
 [releases](https://github.com/LingyeNBird/diy-sync/releases) and run it. After that,
 the panel's Settings → Check for updates finds new versions; Upgrade downloads
 one, checks its checksum, swaps the exe and restarts it.
+A connection whose fdsync is older than the server shows "vX available" in
+the panel: clicking it (and confirming) has that client's daemon download the
+server's version, check it against `SHA256SUMS`, replace itself and restart in
+place (same pid, so `fdsync start`, systemd and `fdsync stop` keep working).
+Clients from before this feature only get `fdsync upgrade` copied instead.
 
 ## Release
 

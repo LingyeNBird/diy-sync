@@ -184,6 +184,14 @@ func main() {
 		fmt.Fprintf(os.Stderr, "fdsync is already running%s for %s.\n", pidNote(other), *dataDir)
 		os.Exit(0)
 	}
+	// Upgraded from the panel: once everything below has shut down (the lock
+	// is released too), the new executable takes this process's place.
+	restart := false
+	defer func() {
+		if restart {
+			reexec()
+		}
+	}()
 	defer lock.Close()
 	// The console and fdsync.log in the state directory (at most 2 × 5 MB).
 	var logOut io.Writer = os.Stderr
@@ -371,6 +379,20 @@ func main() {
 		}
 		return nil
 	}
+	c.OnUpgrade = func(ctx context.Context, version string) (string, func(), error) { // the panel's Update button
+		from := update.Version
+		log.Info("upgrading (panel)", "from", from, "to", version)
+		if err := panelUpgrade(ctx, version); err != nil {
+			log.Error("upgrade (panel)", "err", err)
+			return "", nil, err
+		}
+		return from, func() {
+			log.Info("upgraded: restarting", "version", version)
+			restart = true
+			stop()
+		}, nil
+	}
+	c.Info.Caps = []string{protocol.CapUpgrade}
 	go c.ServeRequests(ctx)                      // previews, deletes and new or removed bindings asked for in the panel
 	go c.KeepGitStatusFresh(ctx, 15*time.Second) // fdsync git / gh changes reach the panel without a sync round
 	sockPath := filepath.Join(*dataDir, "daemon.sock")

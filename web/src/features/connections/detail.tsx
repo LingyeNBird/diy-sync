@@ -1,7 +1,6 @@
 import { useDeferredValue, useMemo, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import {
-  ArrowUpCircle,
   Ban,
   ChevronRight,
   ChevronsUpDown,
@@ -25,12 +24,11 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { usePageState } from '@/lib/page-state'
-import { ago, formatBytes, isNewerVersion } from '@/lib/format'
+import { ago, formatBytes } from '@/lib/format'
 import { annotate, type AnnotatedNode } from '@/lib/status'
 import type { Binding, Connection, GitDrop, ItemStatus, SyncFolder } from '@/lib/types'
 import { api } from '@/api/client'
 import { useGitInfo, useTree, useData } from '@/api/data'
-import { copyText } from '@/features/browser/rows'
 import {
   Dialog,
   DialogContent,
@@ -59,6 +57,7 @@ import { PageShell } from '@/components/page-shell'
 import { OnlineDot } from '@/components/status'
 import { can, ItemDetails, useItemActions, type ItemActions } from './item-actions'
 import { NewBindingDialog } from './new-binding-dialog'
+import { UpgradeClientButton } from './upgrade-button'
 import { NameFilter, StatusFilter } from './tree-filters'
 
 export function ConnectionDetail({ connectionId }: { connectionId: string }) {
@@ -107,17 +106,7 @@ export function ConnectionDetail({ connectionId }: { connectionId: string }) {
       }
       actions={
         <>
-          {isNewerVersion(server?.version, conn.version) && server?.version && (
-            <Button
-              variant='outline'
-              size='sm'
-              className='border-sky-500/40 text-sky-600 hover:bg-sky-500/10 dark:text-sky-400'
-              onClick={() => void copyText('fdsync upgrade').then(() => toast.success(t('connections.upgradeCopied')))}
-              title={t('connections.upgradeCopy')}
-            >
-              <ArrowUpCircle /> {t('connections.updateAvailable', { version: server.version })}
-            </Button>
-          )}
+          <UpgradeClientButton conn={conn} serverVersion={server?.version} />
           <RenameDialog conn={conn} />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>

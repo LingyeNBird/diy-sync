@@ -16,6 +16,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -27,6 +28,7 @@ import (
 	"fdsync/internal/panel"
 	"fdsync/internal/protocol"
 	"fdsync/internal/scan"
+	"fdsync/internal/update"
 )
 
 // ---------------------------------------------------------------- auth
@@ -144,6 +146,7 @@ func (s *Server) PanelHandler() http.Handler {
 	mux.HandleFunc("GET /api/connections/{id}/dirs", authed(s.apiDirs))
 	mux.HandleFunc("POST /api/connections/{id}/dirs", authed(s.apiMkdir))
 	mux.HandleFunc("GET /api/connections/{id}/git", authed(s.apiGitInfo))
+	mux.HandleFunc("POST /api/connections/{id}/upgrade", authed(s.apiClientUpgrade))
 	mux.HandleFunc("POST /api/pair/approve", authed(s.apiPairApprove))
 	mux.HandleFunc("POST /api/pair/deny", authed(s.apiPairDeny))
 	mux.HandleFunc("POST /api/git-drops/{id}/approve", authed(s.apiGitDropAnswer(true)))
@@ -388,6 +391,8 @@ func (s *Server) apiOverview(w http.ResponseWriter, _ *http.Request) {
 		Hostname    string              `json:"hostname"`
 		Warnings    []string            `json:"warnings"`
 		Git         *protocol.GitStatus `json:"git,omitempty"`
+		CanUpgrade  bool                `json:"canUpgrade"` // the daemon upgrades itself when asked
+		Upgrading   bool                `json:"upgrading"`
 	}
 	conns := []conn{}
 	live := devs[:0]
@@ -412,7 +417,8 @@ func (s *Server) apiOverview(w http.ResponseWriter, _ *http.Request) {
 		if warn == nil {
 			warn = []string{}
 		}
-		conns = append(conns, conn{d.ID, d.Name, d.Distro, d.Address, online(d), d.LastSeen, d.Version, mode, pairedAt, up, down, d.RefreshHash != "", d.Hostname, warn, d.Git})
+		conns = append(conns, conn{d.ID, d.Name, d.Distro, d.Address, online(d), d.LastSeen, d.Version, mode, pairedAt, up, down, d.RefreshHash != "", d.Hostname, warn, d.Git,
+			slices.Contains(d.Caps, protocol.CapUpgrade), s.upgs.running(d.ID)})
 	}
 
 	type conflictOut struct {
@@ -527,7 +533,7 @@ func (s *Server) apiOverview(w http.ResponseWriter, _ *http.Request) {
 	clipCount, clipSelected, clipPaused := s.clip.summary()
 	writeJSON(w, map[string]any{
 		"pause":       pause,
-		"server":      map[string]any{"device": s.device, "host": host, "listen": s.cfg.Listen, "panelListen": s.cfg.PanelListen, "version": Version},
+		"server":      map[string]any{"device": s.device, "host": host, "listen": s.cfg.Listen, "panelListen": s.cfg.PanelListen, "version": update.Version},
 		"folders":     folders,
 		"connections": conns,
 		"bindings":    bindings,
@@ -537,9 +543,6 @@ func (s *Server) apiOverview(w http.ResponseWriter, _ *http.Request) {
 		"clipboard":   map[string]any{"count": clipCount, "selected": clipSelected, "paused": clipPaused},
 	})
 }
-
-// Version is the server's version, set at build time.
-var Version = "0.1.0-dev"
 
 func countFiles(items []scan.Item) int {
 	n := 0

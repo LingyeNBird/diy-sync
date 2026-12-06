@@ -117,7 +117,8 @@ type Hello struct {
 	NetworkMode string         `json:"networkMode"`        // WSL networking: nat | mirrored | bridged
 	Warnings    []string       `json:"warnings,omitempty"` // e.g. "watch-limit"
 	Bindings    []HelloBinding `json:"bindings"`
-	Git         *GitStatus     `json:"git,omitempty"` // fdsync git / gh on this client (older clients: nil)
+	Git         *GitStatus     `json:"git,omitempty"`  // fdsync git / gh on this client (older clients: nil)
+	Caps        []string       `json:"caps,omitempty"` // requests this client takes beyond the basics, e.g. CapUpgrade
 }
 
 type HelloBinding struct {
@@ -214,13 +215,23 @@ type GHAccount struct {
 
 // Request is something the server (on behalf of the panel) asks a client to do.
 type Request struct {
-	ID     string `json:"id"`
-	Kind   string `json:"kind"` // read | delete | list | bind | trash | restore
-	Folder string `json:"folder,omitempty"`
-	Path   string `json:"path"`             // read/delete: relative to the binding; list/bind: absolute local path
-	Limit  int64  `json:"limit,omitempty"`  // read: at most this many bytes
-	Offset int64  `json:"offset,omitempty"` // read: starting here
-	Trash  string `json:"trash,omitempty"`  // read/restore: a kept version (fsx.TrashItem.ID) instead of the file
+	ID      string `json:"id"`
+	Kind    string `json:"kind"` // read | delete | list | bind | trash | restore
+	Folder  string `json:"folder,omitempty"`
+	Path    string `json:"path"`              // read/delete: relative to the binding; list/bind: absolute local path
+	Limit   int64  `json:"limit,omitempty"`   // read: at most this many bytes
+	Offset  int64  `json:"offset,omitempty"`  // read: starting here
+	Trash   string `json:"trash,omitempty"`   // read/restore: a kept version (fsx.TrashItem.ID) instead of the file
+	Version string `json:"version,omitempty"` // upgrade: the release to install
+}
+
+// CapUpgrade in Hello.Caps: the daemon upgrades itself when the panel asks.
+const CapUpgrade = "upgrade"
+
+// UpgradeResult answers ReqUpgrade; the daemon restarts right after it.
+type UpgradeResult struct {
+	From string `json:"from"`
+	To   string `json:"to"`
 }
 
 // TrashList answers a trash request: one folder's kept versions on the client.
@@ -247,6 +258,7 @@ const (
 	ReqTrash   = "trash"   // list the kept versions of every binding
 	ReqRestore = "restore" // put a kept version back
 	ReqGitInfo = "gitinfo" // a taken-over project's repository (Path: its folder) → GitInfo
+	ReqUpgrade = "upgrade" // install release Version over the daemon, then restart it → UpgradeResult
 	// HeaderError carries a client's failure to answer a Request.
 	HeaderError = "X-Fdsync-Error"
 	// HeaderSize is a file's full size when a read was cut at Limit.

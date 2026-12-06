@@ -80,6 +80,8 @@ export type Connection = {
   hostname?: string // what the client reports; name is the alias shown
   warnings?: string[] // e.g. 'watch-limit'
   git?: GitStatus // fdsync git / gh on the client (absent: an older client)
+  canUpgrade?: boolean // the daemon upgrades itself from the panel (older clients: copy `fdsync upgrade`)
+  upgrading?: boolean
 }
 
 /** What a client reports about `fdsync git` / `fdsync gh` (never a token). */

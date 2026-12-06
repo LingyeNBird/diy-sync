@@ -60,6 +60,10 @@ type Client struct {
 	// OnUnbind removes a binding the admin removed in the panel (the daemon
 	// stops syncing it and forgets it). nil = not allowed.
 	OnUnbind func(folder string) error
+	// OnUpgrade installs release version over this program when the admin
+	// asks in the panel; restart is called once the answer has reached the
+	// server. nil = not allowed (the daemon sets it and reports CapUpgrade).
+	OnUpgrade func(ctx context.Context, version string) (from string, restart func(), err error)
 	// RefreshBaseURL re-resolves the server URL (e.g. WSL's default gateway)
 	// after a network error, so a daemon recovers if the host IP changes.
 	RefreshBaseURL func() string

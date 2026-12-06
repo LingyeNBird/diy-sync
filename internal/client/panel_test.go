@@ -248,8 +248,6 @@ func TestPanelKeepBoth(t *testing.T) {
 	e.want(c.root, "a/notes.wsl-ubuntu.md", "wsl edit")
 }
 
-var _ = server.Version
-
 func TestPanelBrowseAndBind(t *testing.T) {
 	e := newEnv(t, "a/")
 	p := newPanel(t, e)

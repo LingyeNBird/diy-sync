@@ -55,6 +55,11 @@ func newID() string {
 
 // ask queues a request for a device and waits for the answer.
 func (b *broker) ask(ctx context.Context, device string, req protocol.Request) (answer, error) {
+	return b.askWait(ctx, device, req, answerTimeout)
+}
+
+// askWait is ask for requests that take longer to answer (an upgrade).
+func (b *broker) askWait(ctx context.Context, device string, req protocol.Request, timeout time.Duration) (answer, error) {
 	req.ID = newID()
 	br := &brokerReq{req: req, device: device, done: make(chan answer, 1)}
 	b.mu.Lock()
@@ -77,7 +82,7 @@ func (b *broker) ask(ctx context.Context, device string, req protocol.Request) (
 		}
 		b.mu.Unlock()
 	}()
-	t := time.NewTimer(answerTimeout)
+	t := time.NewTimer(timeout)
 	defer t.Stop()
 	select {
 	case a := <-br.done:

@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"fdsync/internal/update"
@@ -132,4 +133,40 @@ func systemdServiceActive() bool {
 		return false
 	}
 	return exec.Command("systemctl", "--user", "is-active", "--quiet", "fdsync").Run() == nil
+}
+
+// panelUpgrade installs release version for the panel's Update button:
+// the same download and checksum check as `fdsync upgrade`.
+func panelUpgrade(ctx context.Context, version string) error {
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Minute) // the server waits 5
+	defer cancel()
+	rel, err := update.ByVersion(ctx, "fdsync", version)
+	if err != nil {
+		return fmt.Errorf("check for updates: %w", err)
+	}
+	if !rel.HasAsset() {
+		return fmt.Errorf("release %s has no binary for this platform (%s)", rel.Version, update.AssetName("fdsync"))
+	}
+	if !update.Newer(rel.Version, update.Version) {
+		return fmt.Errorf("already at %s, not older than %s", update.Version, rel.Version)
+	}
+	if err := update.Install(ctx, rel); err != nil {
+		return fmt.Errorf("upgrade failed: %w", err)
+	}
+	if exe, err := update.Executable(); err == nil {
+		_ = os.Remove(exe + ".old") // Linux: the running process keeps its copy
+	}
+	return nil
+}
+
+// reexec replaces this process with the upgraded executable, with the same
+// arguments and environment. The pid stays, so `fdsync stop`, the lock file
+// and systemd keep following it.
+func reexec() {
+	exe, err := update.Executable()
+	if err == nil {
+		err = syscall.Exec(exe, os.Args, os.Environ())
+	}
+	fmt.Fprintf(os.Stderr, "fdsync: restart after upgrade failed: %v\n", err)
+	os.Exit(1)
 }

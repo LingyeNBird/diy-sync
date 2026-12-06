@@ -108,7 +108,8 @@ type Server struct {
 	panel   *panelAuth
 	upd     updates
 	pair    *pairing
-	drops   *gitDrops // fdsync repo drop requests waiting for the admin
+	drops   *gitDrops      // fdsync repo drop requests waiting for the admin
+	upgs    clientUpgrades // connections upgrading from the panel
 	clip    *clipboardStore
 	clipWin *winClipboardBridge
 	cert    tls.Certificate

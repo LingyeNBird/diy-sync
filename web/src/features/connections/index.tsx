@@ -3,7 +3,6 @@ import { Link } from '@tanstack/react-router'
 import {
   AlertTriangle,
   ArrowRight,
-  ArrowUpCircle,
   Columns2,
   Copy,
   FolderSync,
@@ -12,13 +11,14 @@ import {
   Terminal,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { ago, formatRate, isNewerVersion } from '@/lib/format'
+import { ago, formatRate } from '@/lib/format'
 import { remember } from '@/lib/page-state'
 import { useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { api } from '@/api/client'
 import { useData } from '@/api/data'
 import { copyText } from '@/features/browser/rows'
+import { UpgradeClientButton } from './upgrade-button'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -67,7 +67,6 @@ export function Connections() {
         <div className='overflow-hidden rounded-lg border bg-card'>
           {connections.map((c) => {
             const bs = bindings.filter((b) => b.connectionId === c.id)
-            const outdated = isNewerVersion(server?.version, c.version)
             const moving = c.online && (c.upBps > 0 || c.downBps > 0)
             return (
               <section key={c.id} className='border-b last:border-b-0'>
@@ -86,17 +85,7 @@ export function Connections() {
                         {c.name}
                       </Link>
                       <OnlineDot online={c.online} />
-                      {outdated && server?.version && (
-                        <button
-                          type='button'
-                          onClick={() => void copyText('fdsync upgrade').then(() => toast.success(t('connections.upgradeCopied')))}
-                          title={t('connections.upgradeCopy')}
-                          className='inline-flex items-center gap-1 rounded-full border border-sky-500/40 bg-sky-500/5 px-2 py-0.5 text-xs font-medium text-sky-600 transition-colors hover:bg-sky-500/15 dark:text-sky-400'
-                        >
-                          <ArrowUpCircle className='size-3.5' />
-                          {t('connections.updateAvailable', { version: server.version })}
-                        </button>
-                      )}
+                      <UpgradeClientButton conn={c} serverVersion={server?.version} pill />
                     </div>
                     <div className='truncate text-xs text-muted-foreground'>
                       {c.online ? null : `${t('connections.lastSeen', { ago: ago(c.lastSeen) })} · `}
