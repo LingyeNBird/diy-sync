@@ -153,6 +153,15 @@ func ServeLocalIPC(ctx context.Context, sockPath string, c *Client, log *slog.Lo
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+	mux.HandleFunc("POST /sync", func(w http.ResponseWriter, r *http.Request) {
+		folders, err := c.SyncPath(r.Context(), r.URL.Query().Get("path"))
+		out := protocol.SyncPathResult{Folders: folders}
+		if err != nil {
+			out.Error = err.Error()
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(out)
+	})
 	mux.HandleFunc("GET /clipboard", func(w http.ResponseWriter, r *http.Request) {
 		list, err := c.ClipboardList(r.Context())
 		if err != nil {
@@ -233,7 +242,8 @@ func writeLocalErr(w http.ResponseWriter, err error) {
 
 // LocalIPCClient talks to a running daemon over its local Unix domain socket.
 type LocalIPCClient struct {
-	hc *http.Client
+	hc   *http.Client
+	sock string
 }
 
 // DialLocalIPC checks whether a daemon is listening on sockPath and returns a
@@ -253,7 +263,33 @@ func DialLocalIPC(ctx context.Context, sockPath string) (*LocalIPCClient, error)
 		},
 		ResponseHeaderTimeout: 30 * time.Second,
 	}
-	return &LocalIPCClient{hc: &http.Client{Transport: tr}}, nil
+	return &LocalIPCClient{hc: &http.Client{Transport: tr}, sock: sockPath}, nil
+}
+
+// SyncPath asks the daemon to run one round of every binding containing dir
+// and waits until they are done (a large folder can take minutes; ctx bounds
+// the wait). It returns the folders and the rounds' errors, if any.
+func (l *LocalIPCClient) SyncPath(ctx context.Context, dir string) (protocol.SyncPathResult, error) {
+	var out protocol.SyncPathResult
+	hc := &http.Client{Transport: &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "unix", l.sock)
+		},
+	}}
+	req, err := http.NewRequestWithContext(ctx, "POST", "http://fdsync.local/sync?path="+url.QueryEscape(dir), nil)
+	if err != nil {
+		return out, err
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return out, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		return out, decodeLocalErr(resp)
+	}
+	err = json.NewDecoder(resp.Body).Decode(&out)
+	return out, err
 }
 
 func (l *LocalIPCClient) Ping(ctx context.Context) error {

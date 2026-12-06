@@ -22,10 +22,12 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
 	"fdsync/internal/fsx"
+	"fdsync/internal/gitstore"
 	"fdsync/internal/index"
 	"fdsync/internal/protocol"
 	"fdsync/internal/rules"
@@ -115,6 +117,7 @@ type Session struct {
 	mu       sync.Mutex // one sync round or admin delete at a time
 	treeHash string
 	tree     *protocol.TreeReport
+	managed  []string // taken-over `.git` paths (gitstore.Managed), out of scope
 	// caseRetry: paths Windows refused for a case collision, offered again every round.
 	caseRetry map[string]bool
 	moves     map[string]*index.Entry // during a pull page: content hash → local file the page deletes
@@ -205,6 +208,7 @@ func (c *Client) hello(ctx context.Context) error {
 	if watch.Limited.Load() {
 		h.Warnings = append(h.Warnings, "watch-limit")
 	}
+	h.Git = gitstore.Status()
 	c.mu.Lock()
 	h.Bindings = nil
 	for _, s := range c.sessions {
@@ -240,6 +244,32 @@ func (c *Client) Remove(s *Session) error {
 	}
 	c.mu.Unlock()
 	return s.Close()
+}
+
+// KeepGitStatusFresh sends a hello when what `fdsync git` / `fdsync gh`
+// report changes (a project taken over, gh installed or signed in), so the
+// panel doesn't wait for the next sync round. It checks every interval.
+func (c *Client) KeepGitStatusFresh(ctx context.Context, every time.Duration) {
+	last, _ := json.Marshal(gitstore.Status())
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		cur, _ := json.Marshal(gitstore.Status())
+		if bytes.Equal(cur, last) {
+			continue
+		}
+		hctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		err := c.hello(hctx)
+		cancel()
+		if err == nil {
+			last = cur
+		}
+	}
 }
 
 // Hello tells the server at once which bindings this client has.
@@ -337,6 +367,7 @@ func (s *Session) SyncOnce(ctx context.Context) (Stats, error) {
 	if err != nil {
 		return st, fmt.Errorf("scan: %w", err)
 	}
+	st.Scanned.Excluded = withManaged(st.Scanned.Excluded, s.managed)
 	s.setTree(st.Scanned)
 	if err := s.push(ctx, &st); err != nil {
 		return st, fmt.Errorf("push: %w", err)
@@ -361,12 +392,72 @@ func (s *Session) refreshScope(ctx context.Context) (protocol.Folder, error) {
 	if err := s.c.do(ctx, "GET", s.folderPath(""), nil, nil, &info); err != nil {
 		return info, err
 	}
-	sc, err := rules.NewScope(info.Rules, info.Excluded)
+	// The `.git` of projects taken over by `fdsync repo` / `fdsync git` is out
+	// of scope here at once, before the server hears of it: it is neither sent
+	// nor written, and a moved-away `.git` is not taken for a deletion.
+	managed, err := gitstore.Managed(s.b.Root)
+	if err != nil {
+		s.c.Log.Warn("read the fdsync git registry", "err", err)
+	}
+	s.managed = managed
+	sc, err := rules.NewScope(info.Rules, append(append([]string(nil), info.Excluded...), managed...))
 	if err != nil {
 		return info, err
 	}
 	s.scope = sc
 	return info, nil
+}
+
+// withManaged adds the taken-over `.git` paths to a scan's exclusions, so the
+// server excludes them on every side (reason "managed-git").
+func withManaged(ex []scan.Excluded, managed []string) []scan.Excluded {
+	if len(managed) == 0 {
+		return ex
+	}
+	have := map[string]bool{}
+	for _, x := range ex {
+		have[x.Path] = true
+	}
+	out := append([]scan.Excluded(nil), ex...)
+	for _, p := range managed {
+		if !have[p] {
+			out = append(out, scan.Excluded{Path: p, Reason: gitstore.Reason})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
+	return out
+}
+
+// SyncPath runs one round for every binding whose folder contains dir and
+// waits for them; it returns their folder names. A round already running
+// finishes first, so afterwards every scan reads the registry as it is now
+// (`fdsync repo adopt` relies on that). Errors of single rounds are joined;
+// those rounds still started after the call.
+func (c *Client) SyncPath(ctx context.Context, dir string) ([]string, error) {
+	if d, err := gitstore.Canonical(dir); err == nil {
+		dir = d
+	}
+	c.mu.Lock()
+	var hit []*Session
+	for _, s := range c.sessions {
+		root := s.b.Root
+		if r, err := gitstore.Canonical(root); err == nil {
+			root = r
+		}
+		if dir == root || strings.HasPrefix(dir, root+string(filepath.Separator)) {
+			hit = append(hit, s)
+		}
+	}
+	c.mu.Unlock()
+	var folders []string
+	var errs []error
+	for _, s := range hit {
+		folders = append(folders, s.b.Folder)
+		if _, err := s.SyncOnce(ctx); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", s.b.Folder, err))
+		}
+	}
+	return folders, errors.Join(errs...)
 }
 
 // setTree keeps the whole-folder metadata for the server (sent when it asks).

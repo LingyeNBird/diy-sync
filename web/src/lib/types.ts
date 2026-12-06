@@ -21,6 +21,7 @@ export type ExclusionReason =
   | 'reserved-name'
   | 'case-collision'
   | 'special-file'
+  | 'managed-git' // a project's .git kept outside the folder by `fdsync repo` / `fdsync git`
   | 'manual' // excluded by the admin from the panel
 
 export type AutoExclusion = {
@@ -78,6 +79,13 @@ export type Connection = {
   paired?: boolean
   hostname?: string // what the client reports; name is the alias shown
   warnings?: string[] // e.g. 'watch-limit'
+  git?: GitStatus // fdsync git / gh on the client (absent: an older client)
+}
+
+/** What a client reports about `fdsync git` / `fdsync gh` (never a token). */
+export type GitStatus = {
+  repos: { path: string; since: string }[] // projects whose .git fdsync keeps outside the folder
+  gh: { installed: boolean; version?: string; accounts?: { host: string; user: string }[] }
 }
 
 export type PairingRequest = {

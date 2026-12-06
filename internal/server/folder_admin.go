@@ -36,7 +36,7 @@ func (f *folder) noteNewExclusions(origin string, before, after []scan.Excluded)
 		old[x.Path] = true
 	}
 	codes := map[string]string{"symlink": "exclSymlink", "junction": "exclJunction", "special-file": "exclSpecial",
-		"invalid-name": "exclInvalid", "reserved-name": "exclReserved"}
+		"invalid-name": "exclInvalid", "reserved-name": "exclReserved", "managed-git": "exclManagedGit"}
 	for _, x := range after {
 		code := codes[x.Reason]
 		if old[x.Path] || code == "" || f.srv == nil {

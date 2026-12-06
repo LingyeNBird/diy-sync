@@ -30,6 +30,29 @@ pause, "pause all" for a while, a trash page (search, compare versions,
 restore), log files capped at 2 × 5 MB. On Windows the server runs in the
 background with a tray icon and can start at login.
 
+## Git and gh without a .git in the project
+
+`fdsync git` and `fdsync gh` keep a project's git data and the gh token out
+of the project folder, so tools that look for `.git` (or for gh's default
+config) find nothing. Everything after `git` / `gh` goes to git / gh as is.
+
+```sh
+fdsync repo adopt            # in a project: move its .git to ~/.local/share/fdsync/git/repos
+fdsync git status            # git, using that repository (plain git outside taken-over projects)
+fdsync git init [DIR]        # a new repository, kept outside DIR from the start
+fdsync git clone URL [DIR]   # the same for a clone
+fdsync repo gh-install       # the newest gh (checksum-verified), not on PATH
+fdsync gh auth login         # gh's token goes to ~/.config/fdsync/gh, not ~/.config/gh
+fdsync repo list             # taken-over projects; fdsync repo release gives one back
+```
+
+A taken-over project's `.git` never syncs from then on, in either direction
+(the panel shows it as "Managed by fdsync"); a copy already on Windows stays
+as it was. `fdsync repo adopt` lets a running daemon finish a round first, so
+moving `.git` away is never taken for a deletion. The connection page shows
+the taken-over projects and gh's version and accounts (never the token).
+`fdsync help git` has the details and a short guide for AI assistants.
+
 ## Install
 
 In WSL (puts `fdsync` in `~/.local/bin` and adds that folder to `PATH` in `~/.bashrc`):

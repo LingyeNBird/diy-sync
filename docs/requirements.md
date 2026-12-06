@@ -121,6 +121,7 @@ Behavior:
 These are added to the auto-exclusion list automatically. They are marked in the panel and are not synced in either direction:
 
 - Symlinks on WSL. Junctions, symlinks and other reparse points on Windows. If either side has one at a path, that path is excluded for both sides.
+- The `.git` of a project taken over by `fdsync repo adopt` / `fdsync git init|clone` on a client (reason `managed-git`, shown as "Managed by fdsync"). Its git data lives outside the folder; the client reads its registry every round and excludes the path whether or not it exists, so moving `.git` away is not a deletion and a copy on Windows stays as it was.
 - FIFOs, sockets, device files.
 - Names Windows doesn't allow:
   - the characters `< > : " \ | ? *` and control characters 0x00–0x1F

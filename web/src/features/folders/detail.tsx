@@ -256,7 +256,11 @@ function Excluded({ folder }: { folder: SyncFolder }) {
                 <TableCell>
                   <Badge
                     variant='outline'
-                    className={e.reason === 'manual' ? 'text-muted-foreground' : 'text-rose-600 dark:text-rose-400'}
+                    className={
+                      e.reason === 'manual' || e.reason === 'managed-git'
+                        ? 'text-muted-foreground'
+                        : 'text-rose-600 dark:text-rose-400'
+                    }
                   >
                     {t(`reasons.${e.reason}.label`)}
                   </Badge>

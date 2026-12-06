@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"sync"
 	"time"
@@ -32,6 +33,8 @@ type Device struct {
 	PairedAt    time.Time `json:"pairedAt,omitempty"`
 	Revoked     bool      `json:"revoked,omitempty"` // blocked until it pairs again
 	Warnings    []string  `json:"warnings,omitempty"`
+	// Git is what the client reports about fdsync git / gh (nil: an older client).
+	Git *protocol.GitStatus `json:"git,omitempty"`
 }
 
 // DeviceBinding is one of a client's bindings.
@@ -113,6 +116,10 @@ func (r *registry) hello(id, remote string, h protocol.Hello) {
 	d := r.get(id)
 	d.Hostname, d.Distro, d.Version, d.NetworkMode = h.Name, h.Distro, h.Version, h.NetworkMode
 	d.Warnings = h.Warnings
+	if !reflect.DeepEqual(d.Git, h.Git) {
+		d.Git = h.Git
+		r.dirty = true
+	}
 	// A paired connection keeps the name the admin gave it; shared-token
 	// clients are named after their host.
 	if d.RefreshHash == "" && !d.NameSet && h.Name != "" {

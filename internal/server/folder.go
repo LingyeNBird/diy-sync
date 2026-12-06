@@ -80,7 +80,9 @@ const PolicyNewestWins = "newest-wins"
 // bothSides are the auto-exclusion reasons that take a path out of the
 // scope on every side (docs/requirements.md §6). Invalid names only exist
 // on Linux anyway; unreadable paths are a local, passing problem.
-var bothSides = map[string]bool{"symlink": true, "junction": true, "special-file": true}
+// managed-git: the `.git` of a project taken over by `fdsync repo` on a
+// client; its git data lives outside the folder and never syncs.
+var bothSides = map[string]bool{"symlink": true, "junction": true, "special-file": true, "managed-git": true}
 
 func (f *folder) setRules(lines []string) error {
 	if _, err := rules.Compile(lines); err != nil {

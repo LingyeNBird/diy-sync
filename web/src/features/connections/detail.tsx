@@ -25,7 +25,7 @@ import { cn } from '@/lib/utils'
 import { usePageState } from '@/lib/page-state'
 import { ago, isNewerVersion } from '@/lib/format'
 import { annotate, type AnnotatedNode } from '@/lib/status'
-import type { Binding, Connection, ItemStatus, SyncFolder } from '@/lib/types'
+import type { Binding, Connection, GitStatus, ItemStatus, SyncFolder } from '@/lib/types'
 import { api } from '@/api/client'
 import { useTree, useData } from '@/api/data'
 import { copyText } from '@/features/browser/rows'
@@ -38,6 +38,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -140,6 +141,7 @@ export function ConnectionDetail({ connectionId }: { connectionId: string }) {
           </code>
         </div>
       )}
+      {conn.git && (conn.git.repos.length > 0 || conn.git.gh.installed) && <GitInfo git={conn.git} bindings={bs} />}
       {binding ? (
         <BindingView
           key={binding.id}
@@ -543,5 +545,57 @@ function RenameDialog({ conn }: { conn: Connection }) {
         </form>
       </DialogContent>
     </Dialog>
+  )
+}
+
+function GitInfo({ git, bindings }: { git: GitStatus; bindings: Binding[] }) {
+  const { t } = useTranslation()
+  const { folders } = useData()
+  // The binding (by folder name) a taken-over project lies in, if any.
+  const folderOf = (p: string) => {
+    let best: Binding | undefined
+    for (const b of bindings) {
+      const root = b.localPath.replace(/\/+$/, '')
+      if ((p === root || p.startsWith(root + '/')) && (!best || root.length > best.localPath.length)) best = b
+    }
+    return best && folders.find((f) => f.id === best.folderId)?.name
+  }
+  const { gh } = git
+  const label = gh.version ? `gh ${gh.version}` : 'gh'
+  const accounts = (gh.accounts ?? []).map((a) => (a.host === 'github.com' ? a.user : `${a.user}@${a.host}`)).join(', ')
+  return (
+    <div className='rounded-md border px-4 py-3 text-sm'>
+      <div className='flex flex-wrap items-center justify-between gap-2'>
+        <span className='font-medium'>{t('connection.git')}</span>
+        <span className='text-muted-foreground'>
+          {!gh.installed
+            ? t('connection.ghMissing')
+            : accounts
+              ? t('connection.ghSignedIn', { gh: label, accounts })
+              : t('connection.ghSignedOut', { gh: label })}
+        </span>
+      </div>
+      {git.repos.length > 0 && (
+        <>
+          <div className='mt-1 text-muted-foreground'>{t('connection.gitRepos', { count: git.repos.length })}</div>
+          <ul className='mt-2 space-y-1'>
+            {git.repos.map((r) => {
+              const folder = folderOf(r.path)
+              return (
+                <li key={r.path} className='flex flex-wrap items-baseline gap-x-2'>
+                  <span className='font-mono text-xs'>{r.path}</span>
+                  {folder && (
+                    <Badge variant='outline' className='text-muted-foreground'>
+                      {folder}
+                    </Badge>
+                  )}
+                  <span className='text-xs text-muted-foreground'>{t('connection.gitSince', { ago: ago(r.since) })}</span>
+                </li>
+              )
+            })}
+          </ul>
+        </>
+      )}
+    </div>
   )
 }

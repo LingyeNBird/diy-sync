@@ -117,11 +117,46 @@ type Hello struct {
 	NetworkMode string         `json:"networkMode"`        // WSL networking: nat | mirrored | bridged
 	Warnings    []string       `json:"warnings,omitempty"` // e.g. "watch-limit"
 	Bindings    []HelloBinding `json:"bindings"`
+	Git         *GitStatus     `json:"git,omitempty"` // fdsync git / gh on this client (older clients: nil)
 }
 
 type HelloBinding struct {
 	Folder string `json:"folder"`
 	Root   string `json:"root"`
+}
+
+// GitStatus is what the panel shows about a client's `fdsync git` and
+// `fdsync gh`: which projects keep their git data outside the project
+// folder, and whether gh is installed and signed in. Never a token.
+type GitStatus struct {
+	Repos []GitRepo `json:"repos"`
+	GH    GHStatus  `json:"gh"`
+}
+
+// GitRepo is a project whose `.git` fdsync keeps outside the folder.
+type GitRepo struct {
+	Path  string    `json:"path"`  // the project folder (work tree)
+	Since time.Time `json:"since"` // when it was taken over
+}
+
+// SyncPathResult answers the daemon's local POST /sync?path=: the bindings
+// that contain the path and ran a round, and their errors joined (if any).
+type SyncPathResult struct {
+	Folders []string `json:"folders"`
+	Error   string   `json:"error,omitempty"`
+}
+
+// GHStatus describes the gh that `fdsync gh` runs.
+type GHStatus struct {
+	Installed bool        `json:"installed"`
+	Version   string      `json:"version,omitempty"`
+	Accounts  []GHAccount `json:"accounts,omitempty"`
+}
+
+// GHAccount is a signed-in gh account (host and user name only).
+type GHAccount struct {
+	Host string `json:"host"`
+	User string `json:"user"`
 }
 
 // Request is something the server (on behalf of the panel) asks a client to do.

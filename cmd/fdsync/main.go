@@ -62,9 +62,12 @@ Usage:
   fdsync daemon [--bind FOLDER=PATH ...]  keep syncing in this terminal (bindings can also be made in the panel)
   fdsync sync   [--bind FOLDER=PATH ...]  one round, then exit
   fdsync clip   [list|get|help] [flags]   list, fetch, or show AI usage guide for Windows screenshots
+  fdsync git    <git arguments>           git, with a taken-over project's .git kept outside the project
+  fdsync gh     <gh arguments>            gh, with its token kept in fdsync's config
+  fdsync repo   adopt|release|list|gh-install   take projects over / give them back (see "fdsync help git")
   fdsync status                           show the connection and bindings
   fdsync upgrade [--check]                check for and install the newest release (restarts daemon)
-  fdsync help   [clip]                    show usage help (use "fdsync help clip" for AI guide)
+  fdsync help   [clip|git]                show usage help ("fdsync help clip" / "fdsync help git": guides incl. for AI)
   fdsync install-service                  write a systemd user unit for the daemon
   fdsync version                          print the version
 
@@ -97,12 +100,25 @@ func main() {
 	case "clip":
 		clip(os.Args[2:])
 		return
+	case "git":
+		gitCmd(os.Args[2:])
+		return
+	case "gh":
+		ghCmd(os.Args[2:])
+		return
+	case "repo":
+		repoCmd(os.Args[2:])
+		return
 	case "upgrade", "update":
 		upgrade(os.Args[2:])
 		return
 	case "help", "--help", "-h":
 		if len(os.Args) > 2 && os.Args[2] == "clip" {
 			_, _ = io.WriteString(os.Stdout, clipHelpText)
+			return
+		}
+		if len(os.Args) > 2 && (os.Args[2] == "git" || os.Args[2] == "gh" || os.Args[2] == "repo") {
+			_, _ = io.WriteString(os.Stdout, gitHelpText)
 			return
 		}
 		_, _ = io.WriteString(os.Stdout, usage)
@@ -355,7 +371,8 @@ func main() {
 		}
 		return nil
 	}
-	go c.ServeRequests(ctx) // previews, deletes and new or removed bindings asked for in the panel
+	go c.ServeRequests(ctx)                      // previews, deletes and new or removed bindings asked for in the panel
+	go c.KeepGitStatusFresh(ctx, 15*time.Second) // fdsync git / gh changes reach the panel without a sync round
 	sockPath := filepath.Join(*dataDir, "daemon.sock")
 	wg.Add(1)
 	go func() {

@@ -78,10 +78,69 @@ func ByVersion(ctx context.Context, program, version string) (*Release, error) {
 	return fetchRelease(ctx, "/repos/"+Repo+"/releases/tags/v"+ver, program)
 }
 
+// ghRelease is the part of GitHub's release JSON fdsync reads.
+type ghRelease struct {
+	Tag       string    `json:"tag_name"`
+	URL       string    `json:"html_url"`
+	Body      string    `json:"body"`
+	Published time.Time `json:"published_at"`
+	Assets    []struct {
+		Name string `json:"name"`
+		URL  string `json:"browser_download_url"`
+	} `json:"assets"`
+}
+
 func fetchRelease(ctx context.Context, path, program string) (*Release, error) {
 	if strings.HasPrefix(Repo, "__") && apiBase == "https://api.github.com" {
 		return nil, errors.New("this build has no release repository configured")
 	}
+	gh, err := getRelease(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	r := &Release{Version: strings.TrimPrefix(gh.Tag, "v"), URL: gh.URL, Notes: gh.Body, Published: gh.Published, assetName: AssetName(program)}
+	for _, a := range gh.Assets {
+		switch a.Name {
+		case r.assetName:
+			r.asset = a.URL
+		case "SHA256SUMS":
+			r.sums = a.URL
+		}
+	}
+	return r, nil
+}
+
+// OtherRelease is a release of another GitHub repository (e.g. cli/cli for
+// the gh that `fdsync gh` runs): its version and download URLs by file name.
+type OtherRelease struct {
+	Version string            // without the "v"
+	Assets  map[string]string // file name → download URL
+}
+
+// LatestOf fetches the newest release of repo ("owner/name").
+func LatestOf(ctx context.Context, repo string) (*OtherRelease, error) {
+	gh, err := getRelease(ctx, "/repos/"+repo+"/releases/latest")
+	if err != nil {
+		return nil, err
+	}
+	r := &OtherRelease{Version: strings.TrimPrefix(gh.Tag, "v"), Assets: map[string]string{}}
+	for _, a := range gh.Assets {
+		r.Assets[a.Name] = a.URL
+	}
+	return r, nil
+}
+
+// DownloadChecked downloads url to dst after looking up the file's SHA-256
+// in the sha256sum-style list at sumsURL, and fails if they differ.
+func DownloadChecked(ctx context.Context, url, sumsURL, name, dst string) error {
+	want, err := expectedSum(ctx, sumsURL, name)
+	if err != nil {
+		return err
+	}
+	return download(ctx, url, dst, want)
+}
+
+func getRelease(ctx context.Context, path string) (*ghRelease, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", apiBase+path, nil)
 	if err != nil {
 		return nil, err
@@ -99,29 +158,11 @@ func fetchRelease(ctx context.Context, path, program string) (*Release, error) {
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("GitHub answered %s", resp.Status)
 	}
-	var gh struct {
-		Tag       string    `json:"tag_name"`
-		URL       string    `json:"html_url"`
-		Body      string    `json:"body"`
-		Published time.Time `json:"published_at"`
-		Assets    []struct {
-			Name string `json:"name"`
-			URL  string `json:"browser_download_url"`
-		} `json:"assets"`
-	}
+	var gh ghRelease
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&gh); err != nil {
 		return nil, err
 	}
-	r := &Release{Version: strings.TrimPrefix(gh.Tag, "v"), URL: gh.URL, Notes: gh.Body, Published: gh.Published, assetName: AssetName(program)}
-	for _, a := range gh.Assets {
-		switch a.Name {
-		case r.assetName:
-			r.asset = a.URL
-		case "SHA256SUMS":
-			r.sums = a.URL
-		}
-	}
-	return r, nil
+	return &gh, nil
 }
 
 // Newer reports whether version a is newer than b. Versions are X.Y.Z;

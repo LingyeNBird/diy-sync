@@ -370,20 +370,21 @@ func (s *Server) apiOverview(w http.ResponseWriter, _ *http.Request) {
 	online := func(d Device) bool { return time.Since(d.LastSeen) < onlineWindow }
 	byID := map[string]Device{}
 	type conn struct {
-		ID          string    `json:"id"`
-		Name        string    `json:"name"`
-		Distro      string    `json:"distro"`
-		Address     string    `json:"address"`
-		Online      bool      `json:"online"`
-		LastSeen    time.Time `json:"lastSeen"`
-		Version     string    `json:"version"`
-		NetworkMode string    `json:"networkMode"`
-		PairedAt    time.Time `json:"pairedAt"`
-		UpBps       int64     `json:"upBps"`
-		DownBps     int64     `json:"downBps"`
-		Paired      bool      `json:"paired"` // false = uses the shared token
-		Hostname    string    `json:"hostname"`
-		Warnings    []string  `json:"warnings"`
+		ID          string              `json:"id"`
+		Name        string              `json:"name"`
+		Distro      string              `json:"distro"`
+		Address     string              `json:"address"`
+		Online      bool                `json:"online"`
+		LastSeen    time.Time           `json:"lastSeen"`
+		Version     string              `json:"version"`
+		NetworkMode string              `json:"networkMode"`
+		PairedAt    time.Time           `json:"pairedAt"`
+		UpBps       int64               `json:"upBps"`
+		DownBps     int64               `json:"downBps"`
+		Paired      bool                `json:"paired"` // false = uses the shared token
+		Hostname    string              `json:"hostname"`
+		Warnings    []string            `json:"warnings"`
+		Git         *protocol.GitStatus `json:"git,omitempty"`
 	}
 	conns := []conn{}
 	live := devs[:0]
@@ -408,7 +409,7 @@ func (s *Server) apiOverview(w http.ResponseWriter, _ *http.Request) {
 		if warn == nil {
 			warn = []string{}
 		}
-		conns = append(conns, conn{d.ID, d.Name, d.Distro, d.Address, online(d), d.LastSeen, d.Version, mode, pairedAt, up, down, d.RefreshHash != "", d.Hostname, warn})
+		conns = append(conns, conn{d.ID, d.Name, d.Distro, d.Address, online(d), d.LastSeen, d.Version, mode, pairedAt, up, down, d.RefreshHash != "", d.Hostname, warn, d.Git})
 	}
 
 	type conflictOut struct {
