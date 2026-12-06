@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils'
 import { usePageState } from '@/lib/page-state'
 import { ago, formatBytes, formatCount } from '@/lib/format'
 import { previewMatches } from '@/lib/status'
+import { PathTree } from '@/components/path-tree'
 import type { Connection, SyncFolder } from '@/lib/types'
 import { api } from '@/api/client'
 import { useTree, useData } from '@/api/data'
@@ -199,14 +200,17 @@ function RulesEditor({ folder }: { folder: SyncFolder }) {
           </CardDescription>
         </CardHeader>
         <CardContent className='h-[468px] overflow-y-auto p-0'>
-          {preview.matched.map((m) => (
-            <div key={m.path} className='flex items-center gap-3 border-b border-border/50 px-4 py-1.5 text-xs'>
-              <span className='min-w-0 flex-1 truncate font-mono'>{m.path}</span>
-              <span className='shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground'>
+          <PathTree
+            items={preview.matched}
+            trailing={(m) => (
+              <span
+                className='rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground'
+                title={m.rule.source}
+              >
                 L{m.rule.index + 1}
               </span>
-            </div>
-          ))}
+            )}
+          />
           {preview.total > preview.matched.length && (
             <div className='px-4 py-3 text-center text-xs text-muted-foreground'>
               {t('folder.more', { count: preview.total - preview.matched.length })}

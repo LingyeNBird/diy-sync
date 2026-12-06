@@ -2,7 +2,7 @@
 // (also with the current file) and restore one.
 import { useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArchiveRestore, Eye, FileDiff, Laptop, Loader2, RefreshCw, Search, Terminal, Trash2, TriangleAlert } from 'lucide-react'
+import { ArchiveRestore, Eye, FileDiff, FolderSync, Laptop, Loader2, RefreshCw, Search, Terminal, Trash2, TriangleAlert } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
@@ -11,13 +11,13 @@ import { ago, formatBytes, timestamp } from '@/lib/format'
 import type { Side, TrashItem } from '@/lib/types'
 import { api } from '@/api/client'
 import { useData } from '@/api/data'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { PageShell } from '@/components/page-shell'
+import { PathTree } from '@/components/path-tree'
 import { VersionViewer, type Version } from './compare'
 
 type TrashList = {
@@ -72,6 +72,12 @@ export function Trash({ initialQuery, initialFolder }: { initialQuery?: string; 
   }, [items, q, folder])
 
   const group = groups.find((g) => g.key === open)
+  // The newest SHOWN files, as a tree per sync folder.
+  const byFolder = useMemo(() => {
+    const m = new Map<string, Group[]>()
+    for (const g of groups.slice(0, SHOWN)) m.set(g.folderId, [...(m.get(g.folderId) ?? []), g])
+    return [...m.entries()]
+  }, [groups])
   // What each side's trash takes on disk, counted like its 50 MB limit (whole 4 KiB clusters).
   const sideBytes = useMemo(() => {
     const m = new Map<string, number>([['windows', 0]])
@@ -202,40 +208,33 @@ export function Trash({ initialQuery, initialFolder }: { initialQuery?: string; 
             <div className='border-b bg-muted/40 px-4 py-2 text-xs text-muted-foreground'>
               {t('trash.files', { count: groups.length })}
             </div>
-            <ul className='max-h-[70vh] divide-y overflow-y-auto'>
-              {groups.slice(0, SHOWN).map((g) => {
-                const sides = [...new Set(g.items.map((it) => (it.side === 'windows' ? 'windows' : it.connectionId!)))]
-                return (
-                  <li key={g.key}>
-                    <button
-                      type='button'
-                      onClick={() => openGroup(g.key)}
-                      className={cn('flex w-full flex-col gap-0.5 px-4 py-2 text-start hover:bg-muted/50', open === g.key && 'bg-muted')}
-                    >
-                      <span className='font-mono text-sm break-all'>{g.path}</span>
-                      <span className='flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground'>
-                        <span>{folderName(g.folderId)}</span>
-                        <span>{t('trash.versions', { count: g.items.length })}</span>
-                        <span title={timestamp(g.items[0].when)}>{ago(g.items[0].when)}</span>
-                        <span className='flex gap-1'>
-                          {sides.map((s) => (
-                            <Badge key={s} variant='outline' className='h-5 px-1.5 text-xs font-normal'>
-                              {s === 'windows' ? t('common.windows') : connName(s)}
-                            </Badge>
-                          ))}
-                        </span>
+            <div className='max-h-[70vh] overflow-y-auto'>
+              {byFolder.map(([folderId, gs]) => (
+                <section key={folderId}>
+                  <div className='sticky top-0 z-10 flex h-8 items-center gap-2 border-b bg-card px-3 text-sm font-medium'>
+                    <FolderSync className='size-4 shrink-0 text-muted-foreground' />
+                    <span className='min-w-0 truncate'>{folderName(folderId)}</span>
+                    <span className='ms-auto text-xs font-normal text-muted-foreground tabular-nums'>{gs.length}</span>
+                  </div>
+                  <PathTree
+                    items={gs}
+                    onSelect={(g) => openGroup(g.key)}
+                    isActive={(g) => g.key === open}
+                    trailing={(g) => (
+                      <span className='text-muted-foreground' title={timestamp(g.items[0].when)}>
+                        {t('trash.versions', { count: g.items.length })} · {ago(g.items[0].when)}
                       </span>
-                    </button>
-                  </li>
-                )
-              })}
+                    )}
+                  />
+                </section>
+              ))}
               {groups.length > SHOWN && (
-                <li className='px-4 py-3 text-center text-xs text-muted-foreground'>{t('trash.more', { count: groups.length - SHOWN })}</li>
+                <div className='border-t px-4 py-3 text-center text-xs text-muted-foreground'>{t('trash.more', { count: groups.length - SHOWN })}</div>
               )}
               {groups.length === 0 && (
-                <li className='px-4 py-12 text-center text-sm text-muted-foreground'>{items?.length ? t('trash.noMatch') : t('trash.empty')}</li>
+                <div className='px-4 py-12 text-center text-sm text-muted-foreground'>{items?.length ? t('trash.noMatch') : t('trash.empty')}</div>
               )}
-            </ul>
+            </div>
           </div>
 
           {/* Versions of the open file */}

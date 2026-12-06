@@ -1,8 +1,7 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { ArrowLeftRight, CheckCircle2, Copy, Loader2, TriangleAlert, FileWarning, Laptop, Terminal, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { cn } from '@/lib/utils'
 import { remember, usePageState } from '@/lib/page-state'
 import { ago, formatBytes, timestamp } from '@/lib/format'
 import type { Conflict, ConflictVersion, Side } from '@/lib/types'
@@ -16,6 +15,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { HexCompare, HexNav, ImageCompare, imageModes, TextDiff, type ImageMode } from '@/components/file-view'
 import { SegButton, Segmented } from '@/components/ui/segmented'
 import { PageShell } from '@/components/page-shell'
+import { ConflictQueue } from './conflict-queue'
 
 export function Conflicts({ initialPath }: { initialPath?: string }) {
   const { t } = useTranslation()
@@ -27,15 +27,6 @@ export function Conflicts({ initialPath }: { initialPath?: string }) {
   const [checked, setChecked] = usePageState<Set<string>>('conflicts/checked', () => new Set())
   const active = conflicts.find((c) => c.id === activeId) ?? conflicts[0]
   const connName = (id: string) => connections.find((c) => c.id === id)?.name ?? id
-
-  const groups = useMemo(() => {
-    const m = new Map<string, Conflict[]>()
-    for (const c of conflicts) {
-      const k = `${c.folderId}|${c.connectionId}`
-      m.set(k, [...(m.get(k) ?? []), c])
-    }
-    return [...m.entries()]
-  }, [conflicts])
 
   const doResolve = (ids: string[], how: Resolution) => {
     const idx = conflicts.findIndex((c) => c.id === active?.id)
@@ -84,52 +75,15 @@ export function Conflicts({ initialPath }: { initialPath?: string }) {
                 <span className='text-sm text-muted-foreground'>{t('conflicts.waiting', { count: conflicts.length })}</span>
               )}
             </div>
-            <div className='min-h-0 flex-1 overflow-y-auto'>
-              {groups.map(([key, items]) => {
-                const [folderId, connId] = key.split('|')
-                return (
-                  <div key={key}>
-                    <div className='sticky top-0 z-10 border-b bg-muted/80 px-3 py-1.5 text-xs font-medium text-muted-foreground backdrop-blur'>
-                      {folders.find((f) => f.id === folderId)?.name} ↔ {connName(connId)}
-                    </div>
-                    {items.map((c) => (
-                      <div
-                        key={c.id}
-                        onClick={() => setActiveId(c.id)}
-                        className={cn(
-                          'flex cursor-pointer gap-2.5 border-b border-border/60 px-3 py-2.5 hover:bg-muted/50',
-                          active?.id === c.id && 'bg-accent hover:bg-accent'
-                        )}
-                      >
-                        <Checkbox
-                          className='mt-0.5'
-                          checked={checked.has(c.id)}
-                          onClick={(e) => e.stopPropagation()}
-                          onCheckedChange={(v) =>
-                            setChecked((s) => {
-                              const n = new Set(s)
-                              if (v) n.add(c.id)
-                              else n.delete(c.id)
-                              return n
-                            })
-                          }
-                        />
-                        <div className='min-w-0 flex-1'>
-                          <div className='truncate text-sm font-medium'>{c.path.split('/').pop()}</div>
-                          <div className='truncate font-mono text-xs text-muted-foreground'>{c.path}</div>
-                          <div className='mt-1 flex items-center gap-2 text-xs text-muted-foreground'>
-                            <Badge variant='outline' className='h-5 px-1.5 text-xs font-normal'>
-                              {t(`conflicts.kinds.${c.kind}.label`)}
-                            </Badge>
-                            {ago(c.detectedAt)}
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )
-              })}
-            </div>
+            <ConflictQueue
+              conflicts={conflicts}
+              folderName={(id) => folders.find((f) => f.id === id)?.name ?? id}
+              connName={connName}
+              activeId={active?.id}
+              onOpen={setActiveId}
+              checked={checked}
+              setChecked={setChecked}
+            />
           </div>
 
           {/* Detail */}

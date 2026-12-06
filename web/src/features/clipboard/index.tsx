@@ -42,6 +42,8 @@ import { SegButton, Segmented } from '@/components/ui/segmented'
 import { Switch } from '@/components/ui/switch'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { PageShell } from '@/components/page-shell'
+import { Pager } from '@/components/pager'
+import { useSize } from '@/hooks/use-size'
 
 const DIRECT_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif'])
 
@@ -161,6 +163,10 @@ async function normalizeForUpload(file: Blob): Promise<Blob> {
   }
 }
 
+const MIN_CARD_W = 240 // px, narrowest card before a column is dropped
+const MIN_CARD_H = 230 // px, shortest card (thumbnail ~120px + details) before a row is dropped
+const GAP = 16 // gap-4
+
 export function Clipboard() {
   const { t, i18n } = useTranslation()
   const qc = useQueryClient()
@@ -195,6 +201,20 @@ export function Clipboard() {
   const visible = useMemo(() => (filter === 'selected' ? items.filter((it) => it.selected) : items), [items, filter])
   const previewIndex = useMemo(() => (previewId ? visible.findIndex((it) => it.id === previewId) : -1), [visible, previewId])
   const preview = previewIndex >= 0 ? visible[previewIndex] : items.find((it) => it.id === previewId)
+
+  // One page of cards fills the gallery box; no scrolling, flip with the pager.
+  const [box, setBox] = useState<HTMLDivElement | null>(null)
+  const { width, height } = useSize(box)
+  const cols = Math.max(1, Math.floor((width + GAP) / (MIN_CARD_W + GAP)))
+  const rows = Math.max(1, Math.floor((height + GAP) / (MIN_CARD_H + GAP)))
+  // Cards stretch to share the height; the thumbnail takes what is left.
+  const rowH = Math.max(MIN_CARD_H, (height - (rows - 1) * GAP) / rows)
+  const perPage = cols * rows
+  const pages = Math.max(1, Math.ceil(visible.length / perPage))
+  const [pageAt, setPage] = useState(0)
+  // The lightbox's arrows walk all images; the page under it follows along.
+  const page = previewIndex >= 0 ? Math.floor(previewIndex / perPage) : Math.min(pageAt, pages - 1)
+  const shown = visible.slice(page * perPage, (page + 1) * perPage)
 
   const invalidate = useCallback(() => {
     void qc.invalidateQueries({ queryKey: ['clipboard'] })
@@ -388,6 +408,7 @@ export function Clipboard() {
 
   return (
     <PageShell
+      fixed
       title={t('clipboard.title')}
       description={t('clipboard.description')}
       breadcrumb={`${t('nav.sync')} / ${t('nav.clipboard')}`}
@@ -446,7 +467,7 @@ export function Clipboard() {
       }
     >
       <div
-        className='relative flex flex-col gap-4'
+        className='relative flex min-h-0 flex-1 flex-col gap-4'
         onDragOver={(e) => {
           if (e.dataTransfer.types.includes('Files')) {
             e.preventDefault()
@@ -490,165 +511,183 @@ export function Clipboard() {
 
         <div className='flex flex-wrap items-center justify-between gap-3'>
           <Segmented>
-            <SegButton on={filter === 'all'} onClick={() => setFilter('all')}>
+            <SegButton on={filter === 'all'} onClick={() => {
+                setFilter('all')
+                setPage(0)
+              }}>
               {t('clipboard.filterAll', { count: items.length })}
             </SegButton>
-            <SegButton on={filter === 'selected'} onClick={() => setFilter('selected')}>
+            <SegButton on={filter === 'selected'} onClick={() => {
+                setFilter('selected')
+                setPage(0)
+              }}>
               <Pin /> {t('clipboard.filterSelected', { count: selectedCount })}
             </SegButton>
           </Segmented>
-          <p className='text-xs text-muted-foreground'>{t('clipboard.memoryHint', { max: maxItems })}</p>
+          <div className='flex items-center gap-3'>
+            <p className='text-xs text-muted-foreground'>{t('clipboard.memoryHint', { max: maxItems })}</p>
+            <Pager
+              page={page}
+              pages={pages}
+              from={page * perPage + 1}
+              to={page * perPage + shown.length}
+              total={visible.length}
+              onPage={setPage}
+            />
+          </div>
         </div>
 
-        {list.isLoading ? (
-          <div className='flex items-center justify-center gap-2 py-20 text-sm text-muted-foreground'>
-            <Loader2 className='size-4 animate-spin' /> {t('viewer.loading')}
-          </div>
-        ) : visible.length === 0 ? (
-          <div className='flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed bg-card/50 px-6 py-16 text-center'>
-            <Images className='size-10 text-muted-foreground/50' />
-            <p className='text-sm font-medium'>{filter === 'selected' ? t('clipboard.emptySelected') : t('clipboard.empty')}</p>
-            <p className='max-w-md text-xs text-muted-foreground'>
-              {filter === 'selected' ? t('clipboard.emptySelectedHint') : t('clipboard.emptyHint')}
-            </p>
-            {filter === 'all' && (
-              <Button variant='outline' size='sm' className='mt-2' onClick={() => fileInput.current?.click()}>
-                <ImagePlus /> {t('clipboard.addImage')}
-              </Button>
-            )}
-          </div>
-        ) : (
-          <div className='grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'>
-            {visible.map((item) => {
-              const imgURL = `/api/clipboard/${encodeURIComponent(item.id)}?h=${item.hash}`
-              const isEditing = editingNoteId === item.id
-              return (
-                <div
-                  key={item.id}
-                  className={cn(
-                    'group flex flex-col overflow-hidden rounded-xl border bg-card transition-shadow',
-                    item.selected ? 'border-primary/60 ring-2 ring-primary/25' : 'hover:border-foreground/20'
-                  )}
-                >
-                  {/* Thumbnail */}
-                  <div className='relative flex h-44 items-center justify-center overflow-hidden bg-muted/50'>
-                    <button
-                      type='button'
-                      onClick={() => setPreviewId(item.id)}
-                      className='flex size-full cursor-zoom-in items-center justify-center p-2'
-                      aria-label={t('clipboard.preview')}
-                    >
-                      <img src={imgURL} alt={item.note || item.id} loading='lazy' className='max-h-full max-w-full rounded object-contain shadow-xs' />
-                    </button>
-                    <div className='absolute start-2 top-2 flex items-center gap-1'>
-                      <Button
-                        size='sm'
-                        variant={item.selected ? 'default' : 'secondary'}
-                        className='h-7 gap-1 px-2 text-xs shadow-xs'
-                        onClick={() => void toggleSelect(item)}
-                      >
-                        <Pin className={cn('size-3.5', item.selected && 'fill-current')} />
-                        {item.selected ? t('clipboard.selectedForAi') : t('clipboard.selectForAi')}
-                      </Button>
-                    </div>
-                    <Button
-                      size='icon'
-                      variant='secondary'
-                      className='absolute end-2 top-2 size-7 opacity-85 shadow-xs hover:bg-destructive hover:text-destructive-foreground'
-                      onClick={() => void removeItem(item.id)}
-                      title={t('clipboard.remove')}
-                      aria-label={t('clipboard.remove')}
-                    >
-                      <Trash2 className='size-3.5' />
-                    </Button>
-                  </div>
-
-                  {/* Metadata & note */}
-                  <div className='flex flex-1 flex-col gap-2 p-3'>
-                    <div className='flex items-center justify-between gap-2 text-xs'>
-                      <span className='font-mono text-muted-foreground'>{item.id}</span>
-                      <div className='flex items-center gap-1'>
-                        {item.lastReadAt && (
-                          <Badge
-                            variant='secondary'
-                            className='h-5 gap-1 px-1.5 text-[10px] font-normal text-emerald-700 dark:text-emerald-300'
-                            title={timestamp(item.lastReadAt)}
-                          >
-                            <Eye className='size-3' />
-                            {t('clipboard.readByAi', { ago: ago(item.lastReadAt) })}
-                          </Badge>
-                        )}
-                        <Badge
-                          variant='outline'
-                          className={cn(
-                            'h-5 px-1.5 text-[10px] font-normal',
-                            item.source === 'wsl' && 'border-sky-500/40 text-sky-600 dark:text-sky-400'
-                          )}
-                        >
-                          {sourceLabel(item.source)}
-                        </Badge>
-                      </div>
-                    </div>
-                    <div className='flex items-center justify-between gap-2 text-xs text-muted-foreground tabular-nums'>
-                      <span
-                        title={
-                          item.originalWidth && item.originalHeight
-                            ? t('clipboard.resizedFrom', { w: item.originalWidth, h: item.originalHeight })
-                            : undefined
-                        }
-                      >
-                        {item.width} × {item.height}
-                        {item.originalWidth && item.originalHeight ? ' ↘' : ''} · {formatBytes(item.size)}
-                      </span>
-                      <span title={timestamp(item.capturedAt)}>{ago(item.capturedAt)}</span>
-                    </div>
-
-                    {isEditing ? (
-                      <form
-                        className='flex items-center gap-1'
-                        onSubmit={(e) => {
-                          e.preventDefault()
-                          void saveNote(item.id, noteDraft)
-                        }}
-                      >
-                        <Input
-                          value={noteDraft}
-                          onChange={(e) => setNoteDraft(e.target.value)}
-                          placeholder={t('clipboard.notePlaceholder')}
-                          maxLength={120}
-                          autoFocus
-                          className='h-7 text-xs'
-                        />
-                        <Button type='submit' size='icon' variant='ghost' className='size-7 shrink-0' aria-label={t('clipboard.saveNote')}>
-                          <Check className='size-3.5' />
-                        </Button>
-                        <Button
-                          type='button'
-                          size='icon'
-                          variant='ghost'
-                          className='size-7 shrink-0'
-                          onClick={() => setEditingNoteId(undefined)}
-                          aria-label={t('common.cancel')}
-                        >
-                          <X className='size-3.5' />
-                        </Button>
-                      </form>
-                    ) : (
+        <div ref={setBox} className='min-h-0 flex-1 overflow-hidden'>
+          {list.isLoading ? (
+            <div className='flex items-center justify-center gap-2 py-20 text-sm text-muted-foreground'>
+              <Loader2 className='size-4 animate-spin' /> {t('viewer.loading')}
+            </div>
+          ) : visible.length === 0 ? (
+            <div className='flex h-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed bg-card/50 px-6 py-16 text-center'>
+              <Images className='size-10 text-muted-foreground/50' />
+              <p className='text-sm font-medium'>{filter === 'selected' ? t('clipboard.emptySelected') : t('clipboard.empty')}</p>
+              <p className='max-w-md text-xs text-muted-foreground'>
+                {filter === 'selected' ? t('clipboard.emptySelectedHint') : t('clipboard.emptyHint')}
+              </p>
+              {filter === 'all' && (
+                <Button variant='outline' size='sm' className='mt-2' onClick={() => fileInput.current?.click()}>
+                  <ImagePlus /> {t('clipboard.addImage')}
+                </Button>
+              )}
+            </div>
+          ) : (
+            <div className='grid content-start gap-4' style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridAutoRows: `${rowH}px` }}>
+              {shown.map((item) => {
+                const imgURL = `/api/clipboard/${encodeURIComponent(item.id)}?h=${item.hash}`
+                const isEditing = editingNoteId === item.id
+                return (
+                  <div
+                    key={item.id}
+                      className={cn(
+                      'group flex flex-col overflow-hidden rounded-xl border bg-card transition-shadow',
+                      item.selected ? 'border-primary/60 ring-2 ring-primary/25' : 'hover:border-foreground/20'
+                    )}
+                  >
+                    {/* Thumbnail */}
+                    <div className='relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-muted/50'>
                       <button
                         type='button'
-                        onClick={() => startEditNote(item)}
-                        className='flex items-center gap-1.5 rounded px-1.5 py-1 text-start text-xs text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+                        onClick={() => setPreviewId(item.id)}
+                        className='flex size-full cursor-zoom-in items-center justify-center p-2'
+                        aria-label={t('clipboard.preview')}
                       >
-                        <Pencil className='size-3 shrink-0 opacity-60' />
-                        <span className={cn('truncate', item.note && 'text-foreground')}>{item.note || t('clipboard.notePlaceholder')}</span>
+                        <img src={imgURL} alt={item.note || item.id} loading='lazy' className='max-h-full max-w-full rounded object-contain shadow-xs' />
                       </button>
-                    )}
+                      <div className='absolute start-2 top-2 flex items-center gap-1'>
+                        <Button
+                          size='sm'
+                          variant={item.selected ? 'default' : 'secondary'}
+                          className='h-7 gap-1 px-2 text-xs shadow-xs'
+                          onClick={() => void toggleSelect(item)}
+                        >
+                          <Pin className={cn('size-3.5', item.selected && 'fill-current')} />
+                          {item.selected ? t('clipboard.selectedForAi') : t('clipboard.selectForAi')}
+                        </Button>
+                      </div>
+                      <Button
+                        size='icon'
+                        variant='secondary'
+                        className='absolute end-2 top-2 size-7 opacity-85 shadow-xs hover:bg-destructive hover:text-destructive-foreground'
+                        onClick={() => void removeItem(item.id)}
+                        title={t('clipboard.remove')}
+                        aria-label={t('clipboard.remove')}
+                      >
+                        <Trash2 className='size-3.5' />
+                      </Button>
+                    </div>
+
+                    {/* Metadata & note */}
+                    <div className='flex shrink-0 flex-col gap-2 p-3'>
+                      <div className='flex items-center justify-between gap-2 text-xs'>
+                        <span className='font-mono text-muted-foreground'>{item.id}</span>
+                        <div className='flex items-center gap-1'>
+                          {item.lastReadAt && (
+                            <Badge
+                              variant='secondary'
+                              className='h-5 gap-1 px-1.5 text-[10px] font-normal text-emerald-700 dark:text-emerald-300'
+                              title={timestamp(item.lastReadAt)}
+                            >
+                              <Eye className='size-3' />
+                              {t('clipboard.readByAi', { ago: ago(item.lastReadAt) })}
+                            </Badge>
+                          )}
+                          <Badge
+                            variant='outline'
+                            className={cn(
+                              'h-5 px-1.5 text-[10px] font-normal',
+                              item.source === 'wsl' && 'border-sky-500/40 text-sky-600 dark:text-sky-400'
+                            )}
+                          >
+                            {sourceLabel(item.source)}
+                          </Badge>
+                        </div>
+                      </div>
+                      <div className='flex items-center justify-between gap-2 text-xs text-muted-foreground tabular-nums'>
+                        <span
+                          title={
+                            item.originalWidth && item.originalHeight
+                              ? t('clipboard.resizedFrom', { w: item.originalWidth, h: item.originalHeight })
+                              : undefined
+                          }
+                        >
+                          {item.width} × {item.height}
+                          {item.originalWidth && item.originalHeight ? ' ↘' : ''} · {formatBytes(item.size)}
+                        </span>
+                        <span title={timestamp(item.capturedAt)}>{ago(item.capturedAt)}</span>
+                      </div>
+
+                      {isEditing ? (
+                        <form
+                          className='flex items-center gap-1'
+                          onSubmit={(e) => {
+                            e.preventDefault()
+                            void saveNote(item.id, noteDraft)
+                          }}
+                        >
+                          <Input
+                            value={noteDraft}
+                            onChange={(e) => setNoteDraft(e.target.value)}
+                            placeholder={t('clipboard.notePlaceholder')}
+                            maxLength={120}
+                            autoFocus
+                            className='h-7 text-xs'
+                          />
+                          <Button type='submit' size='icon' variant='ghost' className='size-7 shrink-0' aria-label={t('clipboard.saveNote')}>
+                            <Check className='size-3.5' />
+                          </Button>
+                          <Button
+                            type='button'
+                            size='icon'
+                            variant='ghost'
+                            className='size-7 shrink-0'
+                            onClick={() => setEditingNoteId(undefined)}
+                            aria-label={t('common.cancel')}
+                          >
+                            <X className='size-3.5' />
+                          </Button>
+                        </form>
+                      ) : (
+                        <button
+                          type='button'
+                          onClick={() => startEditNote(item)}
+                          className='flex items-center gap-1.5 rounded px-1.5 py-1 text-start text-xs text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+                        >
+                          <Pencil className='size-3 shrink-0 opacity-60' />
+                          <span className={cn('truncate', item.note && 'text-foreground')}>{item.note || t('clipboard.notePlaceholder')}</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
-              )
-            })}
-          </div>
-        )}
+                )
+              })}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* WSL / AI CLI quick reference & copyable Skill, opened from the header */}
@@ -720,7 +759,11 @@ export function Clipboard() {
       </Dialog>
 
       {/* Full-size preview lightbox with keyboard navigation */}
-      <Dialog open={!!preview} onOpenChange={(open) => !open && setPreviewId(undefined)}>
+      <Dialog open={!!preview} onOpenChange={(open) => {
+          if (open) return
+          setPage(page) // stay on the page the lightbox ended on
+          setPreviewId(undefined)
+        }}>
         <DialogContent className='sm:max-w-4xl'>
           {preview && (
             <>

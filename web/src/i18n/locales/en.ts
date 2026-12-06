@@ -1,6 +1,9 @@
 // English UI strings. zh-CN.ts must have exactly the same keys (type-checked).
 const en = {
   common: {
+    range: '{{from}}–{{to}} of {{total}}',
+    prevPage: 'Previous page',
+    nextPage: 'Next page',
     windows: 'Windows',
     wsl: 'WSL',
     cancel: 'Cancel',

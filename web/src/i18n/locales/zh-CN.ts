@@ -5,6 +5,9 @@ import type { Messages } from './en'
 // delete on one side = 在一侧删除；binding = 绑定；connection = 连接。
 const zhCN: Messages = {
   common: {
+    range: '{{from}}–{{to}} / 共 {{total}}',
+    prevPage: '上一页',
+    nextPage: '下一页',
     windows: 'Windows',
     wsl: 'WSL',
     cancel: '取消',
