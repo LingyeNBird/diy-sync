@@ -16,96 +16,47 @@ import (
 
 	"fdsync/internal/client"
 	"fdsync/internal/gitstore"
+	"fdsync/internal/update"
 )
 
 const gitHelpText = `fdsync git / gh / repo — keep a project's git data and gh token out of the project
 
-Usage:
   fdsync git <git arguments>      run git; in a taken-over project it uses the repository
-                                  fdsync keeps outside the folder (the folder has no .git).
-                                  -C DIR works as in git. Outside taken-over projects it is
-                                  plain git, still with fdsync's credentials (see below).
-  fdsync gh  <gh arguments>       run gh with its token in fdsync's config, not ~/.config/gh
+                                  fdsync keeps outside the folder (the folder has no .git)
+  fdsync gh  <gh arguments>       run gh with its token kept in fdsync's config, not ~/.config/gh
 
   fdsync git init [DIR]           new repository, kept outside DIR from the start
   fdsync git clone URL [DIR]      clone; DIR gets the files, the repository stays outside
 
-  fdsync repo adopt   [DIR]       take over a project: move DIR/.git out of it. A running
-                                  daemon finishes a sync round first, so the move is never
-                                  taken for a deletion.
-  fdsync repo release [DIR]       give it back: the repository becomes DIR/.git again
-  fdsync repo drop    [DIR]       delete DIR's git history; the files stay. Prints a code and
-                                  waits (10 minutes) until the admin approves it in the panel
-                                  (dashboard or the connection's page); it cannot be approved
-                                  from WSL. A plain DIR/.git is taken over first. Afterwards
-                                  DIR stays taken over "without repository".
-  fdsync repo attach  URL [REF]   give a taken-over project without repository (or a folder
-                                  without .git) a new one: fetch URL and point HEAD at REF,
-                                  a branch (tracked), tag or commit; default: the remote's
-                                  default branch. Files are not touched: how they differ shows
-                                  in fdsync git status. Refused if DIR already has a repository.
-  fdsync repo list                taken-over projects, their binding, "no repository"; gh's state
-  fdsync repo gh-install          download the newest gh for fdsync gh (checksum-verified;
-                                  not put on PATH)
+  fdsync repo adopt   [DIR]       take over an existing project: move DIR/.git out of it
+  fdsync repo drop    [DIR]       delete DIR's git history (needs approval in the panel);
+                                  the files stay, DIR stays taken over without a repository
+  fdsync repo attach  URL [REF]   give a taken-over project (or a folder without .git) a new
+                                  repository: fetch URL, HEAD at a branch, tag or commit
+                                  (default: the remote's default branch). Files are not touched;
+                                  how they differ shows in fdsync git status. --dir DIR
+  fdsync repo release [DIR]       give it back: move the repository to DIR/.git again
+  fdsync repo list    [--json]    list taken-over projects
+  fdsync repo gh-install          download the newest gh (checksum-verified) for fdsync gh
 
-Options:
-  adopt, release:  --data-dir DIR       fdsync state directory (to reach the daemon)
-  drop:            --data-dir DIR       fdsync state directory (daemon socket)
-                   --credentials FILE   pairing credentials, when no daemon runs
-  attach:          --dir DIR            the project folder (default: the current folder)
-                   --remote NAME        name for the remote (default: origin)
-  list:            --json               machine-readable output
-                   --data-dir DIR       fdsync state directory (bindings)
-
-Everything after "git" or "gh" goes to git or gh unchanged.
+Everything after "git" or "gh" goes to git or gh unchanged. Outside a
+taken-over project, fdsync git is plain git.
 
 Where things live:
   repositories   ~/.local/share/fdsync/git/repos   (registry.json next to them)
   gh             ~/.local/share/fdsync/git/bin/gh  (or $FDSYNC_GH)
   gh token       ~/.config/fdsync/gh/hosts.yml     (sign in with: fdsync gh auth login)
-  git config     ~/.config/fdsync/git/config       (read only by git that fdsync runs)
-  ($XDG_DATA_HOME and $XDG_CONFIG_HOME move these, as usual.)
 
-Credentials:
-  git run by fdsync reads ~/.gitconfig and the repository's config as usual,
-  then fdsync's git config, so its values win, and uses fdsync gh as its only
-  credential helper: helpers from anywhere else are dropped, and
-  -c credential.* / url.* / include.* / http.*.extraHeader / core.askPass are
-  refused. Plain git never reads fdsync's config or token.
-  "fdsync gh auth ..." writes what gh would put in ~/.gitconfig (setup-git,
-  login's "Authenticate Git with your GitHub credentials?") into fdsync's git
-  config instead, and login / refresh keep the token in hosts.yml above,
-  never a system keyring.
-
-Sync:
-  A taken-over project's .git never syncs from then on, in either direction
-  (the panel shows it as "Managed by fdsync"); a copy already on Windows stays
-  as it was. ` + "`fdsync repo release`" + ` makes .git sync again if the folder's
-  rules include it.
-
-Panel:
-  The connection's page lists the taken-over projects and gh's version and
-  accounts (never the token), shows drop requests to approve or deny, and,
-  when a project is expanded, reads its repository on the client: branch,
-  upstream ahead/behind, uncommitted changes, remotes (without credentials)
-  and the last 50 commits. The AI skill for all this can be copied there.
+Sync: a taken-over project's .git never syncs from then on (shown in the
+panel as "Managed by fdsync"). A copy already on Windows stays as it was.
+` + "`fdsync repo release`" + ` makes .git sync again if the folder's rules include it.
 
 GUIDE FOR AI ASSISTANTS
-  - In a taken-over project there is no .git, so plain git and gh find
-    nothing, and that is expected. Use "fdsync git ..." exactly as you would
-    use "git ...", and "fdsync gh ..." exactly as you would use "gh ...";
-    use "fdsync git init" / "fdsync git clone" for new repositories.
-  - Don't run "fdsync repo adopt/release/drop/attach" unless the user asks.
-    drop waits for the user's approval in the panel: tell them the code; don't
-    try to approve it yourself. Ask before anything that overwrites files
-    (checkout -- ., reset --hard).
-  - Credentials stay with fdsync. Never write credential, url.*.insteadOf or
-    http.*.extraHeader into the global or system git config, never run plain
-    "gh auth login" or "gh auth setup-git", never use credential.helper
-    store/cache or ~/.git-credentials, never put a token in a remote URL, a
-    shell profile, .env, project files, other tools, or GH_TOKEN/GITHUB_TOKEN,
-    and never read or print a token ("gh auth token", hosts.yml).
-  - Not signed in: ask the user to run "fdsync gh auth login" themselves.
+  In a taken-over project there is no .git, so plain git and gh find nothing.
+  Use "fdsync git ..." exactly as you would use "git ...", and "fdsync gh ..."
+  exactly as you would use "gh ...". Don't run "fdsync repo adopt/release/
+  drop/attach" unless the user asks for it; drop waits for the user's
+  approval in the panel and cannot be approved from the command line.
 `
 
 // ---------------------------------------------------------------- fdsync git
@@ -114,9 +65,6 @@ func gitCmd(args []string) {
 	cwd, err := os.Getwd()
 	if err != nil {
 		fatal(err)
-	}
-	if key := credentialOverride(args); key != "" {
-		fatal(fmt.Errorf("fdsync git does not take %s from the command line: credentials come only from fdsync gh (fdsync gh auth login)", key))
 	}
 	dir, sub, at, explicit := gitTarget(canonicalOr(cwd), args)
 	if explicit {
@@ -142,36 +90,6 @@ func gitCmd(args []string) {
 		fatal(fmt.Errorf("%s has no repository (it was dropped): attach one with `fdsync repo attach URL [REF]`, or `fdsync git init`", repo.WorkTree))
 	}
 	execGit(&repo, args)
-}
-
-// credentialOverride finds a -c or --config-env option (before the
-// subcommand) that would give git credentials other than fdsync gh's.
-func credentialOverride(args []string) string {
-	for i := 0; i < len(args); i++ {
-		a := args[i]
-		var kv string
-		switch {
-		case (a == "-c" || a == "--config-env") && i+1 < len(args):
-			kv = args[i+1]
-			i++
-		case strings.HasPrefix(a, "--config-env="):
-			kv = strings.TrimPrefix(a, "--config-env=")
-		case strings.HasPrefix(a, "-c") && len(a) > 2 && a != "-C":
-			kv = a[2:]
-		case gitGlobalsWithValue[a] || a == "-C" || a == "--git-dir" || a == "--work-tree":
-			i++
-			continue
-		case strings.HasPrefix(a, "-"):
-			continue
-		default:
-			return "" // the subcommand: what follows is its own
-		}
-		key, _, _ := strings.Cut(kv, "=")
-		if gitstore.CredentialKey(key) {
-			return key
-		}
-	}
-	return ""
 }
 
 // gitGlobalsWithValue are git options before the subcommand that take the
@@ -243,7 +161,7 @@ func gitEnv(repo *gitstore.Repo) []string {
 	if repo != nil {
 		env = append(env, "GIT_DIR="+repo.GitDir, "GIT_WORK_TREE="+repo.WorkTree)
 	}
-	return gitstore.WithConfig(env) // fdsync's own git config (gh's credential helper) on top
+	return env
 }
 
 // execGit replaces this process with git, so input, output, signals and the
@@ -275,11 +193,12 @@ func gitExit(err error) {
 
 // credentialHelper makes git fetch and push to GitHub use fdsync gh's token.
 func credentialHelper() []string {
-	h := gitstore.CredentialHelper()
-	if h == "" {
+	self, err := update.Executable()
+	if err != nil {
 		return nil
 	}
-	return []string{"", h}
+	quoted := "'" + strings.ReplaceAll(self, "'", `'\''`) + "'"
+	return []string{"", "!" + quoted + " gh auth git-credential"}
 }
 
 const credentialKey = "credential.https://github.com.helper"
@@ -477,51 +396,14 @@ func ghCmd(args []string) {
 	if err := gitstore.EnsureDir(cfg); err != nil {
 		fatal(err)
 	}
-	env, args, err := ghEnv(os.Environ(), args)
-	if err != nil {
-		fatal(err)
+	var env []string
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "GH_CONFIG_DIR=") {
+			env = append(env, kv)
+		}
 	}
+	env = append(env, "GH_CONFIG_DIR="+cfg)
 	fatal(syscall.Exec(bin, append([]string{"gh"}, args...), env))
-}
-
-// ghEnv is the environment (and arguments) fdsync gh runs gh with: the token
-// in fdsync's GH_CONFIG_DIR, git reading fdsync's git config on top of the
-// usual files. For `auth` commands git's global config is fdsync's file, so
-// what gh writes there (login's "Authenticate Git with your GitHub
-// credentials?", setup-git) never reaches ~/.gitconfig, and login and refresh
-// keep the token in GH_CONFIG_DIR rather than a system keyring.
-func ghEnv(environ, args []string) ([]string, []string, error) {
-	env := gitstore.WithConfig(environ)
-	if len(args) == 0 || args[0] != "auth" {
-		return env, args, nil
-	}
-	file := gitstore.GitConfigFile()
-	if err := gitstore.EnsureDir(filepath.Dir(file)); err != nil {
-		return nil, nil, err
-	}
-	kept := env[:0:0]
-	for _, kv := range env {
-		if !strings.HasPrefix(kv, "GIT_CONFIG_GLOBAL=") {
-			kept = append(kept, kv)
-		}
-	}
-	env = append(kept, "GIT_CONFIG_GLOBAL="+file)
-	if len(args) > 1 && (args[1] == "login" || args[1] == "refresh") && !hasFlag(args[2:], "--insecure-storage") {
-		args = append(append([]string{}, args...), "--insecure-storage")
-	}
-	return env, args, nil
-}
-
-func hasFlag(args []string, name string) bool {
-	for _, a := range args {
-		if a == "--" {
-			return false
-		}
-		if a == name || strings.HasPrefix(a, name+"=") {
-			return true
-		}
-	}
-	return false
 }
 
 // ---------------------------------------------------------------- fdsync repo
