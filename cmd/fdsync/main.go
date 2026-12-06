@@ -65,12 +65,11 @@ Usage:
   fdsync clip   [list|get|help] [flags]   list, fetch, or show AI usage guide for Windows screenshots
   fdsync git    <git arguments>           git, with a taken-over project's .git kept outside the project
   fdsync gh     <gh arguments>            gh, with its token kept in fdsync's config
-  fdsync spr    <spr arguments>          git spr (stacked pull requests) with fdsync's repository, token and config
-  fdsync repo   adopt|release|drop|attach|list|path|exec|gh-install|spr-install
+  fdsync repo   adopt|release|drop|attach|list|path|exec|gh-install
                                           take projects over, drop or attach a repository ("fdsync help git")
   fdsync status                           show the connection and bindings
   fdsync upgrade [--check]                check for and install the newest release (restarts daemon)
-  fdsync help   [clip|git|gh|repo|spr]    show usage help ("fdsync help clip" / "fdsync help git": guides incl. for AI)
+  fdsync help   [clip|git|gh|repo]        show usage help ("fdsync help clip" / "fdsync help git": guides incl. for AI)
   fdsync install-service                  write a systemd user unit for the daemon
   fdsync version                          print the version
 
@@ -113,9 +112,6 @@ func main() {
 	case "repo":
 		repoCmd(os.Args[2:])
 		return
-	case "spr":
-		sprCmd(os.Args[2:])
-		return
 	case "upgrade", "update":
 		upgrade(os.Args[2:])
 		return
@@ -124,7 +120,7 @@ func main() {
 			_, _ = io.WriteString(os.Stdout, clipHelpText)
 			return
 		}
-		if len(os.Args) > 2 && (os.Args[2] == "git" || os.Args[2] == "gh" || os.Args[2] == "repo" || os.Args[2] == "spr") {
+		if len(os.Args) > 2 && (os.Args[2] == "git" || os.Args[2] == "gh" || os.Args[2] == "repo") {
 			_, _ = io.WriteString(os.Stdout, gitHelpText)
 			return
 		}

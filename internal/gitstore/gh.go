@@ -168,7 +168,7 @@ func extractFile(archive, member, dst string) error {
 	for {
 		h, err := tr.Next()
 		if errors.Is(err, io.EOF) {
-			return fmt.Errorf("%s is not in the archive", member)
+			return fmt.Errorf("%s is not in the gh archive", member)
 		}
 		if err != nil {
 			return err
