@@ -275,3 +275,47 @@ func TestCleanCommit(t *testing.T) {
 		t.Error("cut a clean message")
 	}
 }
+
+// fdsync repo path / exec find a taken-over project's repository from any
+// folder inside it, a normal repository through git, and refuse the rest.
+func TestRepoTarget(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	wt := canonicalOr(t.TempDir())
+	repo := gitstore.Repo{WorkTree: wt, GitDir: filepath.Join(t.TempDir(), "r.git")}
+	if _, err := gitstore.Git(repo, "init", "-q"); err != nil {
+		t.Fatal(err)
+	}
+	if err := gitstore.Register(repo); err != nil {
+		t.Fatal(err)
+	}
+	os.MkdirAll(filepath.Join(wt, "sub", "deeper"), 0o755)
+	got, err := repoTarget(filepath.Join(wt, "sub", "deeper"))
+	if err != nil || got.GitDir != repo.GitDir || got.WorkTree != wt {
+		t.Fatalf("taken-over: %+v %v", got, err)
+	}
+
+	plain := canonicalOr(t.TempDir())
+	if out, err := exec.Command("git", "-C", plain, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatal(string(out))
+	}
+	os.MkdirAll(filepath.Join(plain, "x"), 0o755)
+	got, err = repoTarget(filepath.Join(plain, "x"))
+	if err != nil || got.GitDir != filepath.Join(plain, ".git") || got.WorkTree != plain {
+		t.Fatalf("normal repository: %+v %v", got, err)
+	}
+
+	if _, err := repoTarget(t.TempDir()); err == nil {
+		t.Error("found a repository in an empty folder")
+	}
+	if err := gitstore.SetGitDir(wt, ""); err != nil { // dropped: no repository
+		t.Fatal(err)
+	}
+	if _, err := repoTarget(wt); err == nil || !strings.Contains(err.Error(), "dropped") {
+		t.Errorf("dropped project: %v", err)
+	}
+}

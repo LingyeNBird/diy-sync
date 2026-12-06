@@ -49,6 +49,12 @@ Usage:
                                   default branch. Files are not touched: how they differ shows
                                   in fdsync git status. Refused if DIR already has a repository.
   fdsync repo list                taken-over projects, their binding, "no repository"; gh's state
+  fdsync repo path [--work-tree] [DIR]
+                                  print the repository (git dir) of the project DIR is in,
+                                  or its folder: for tools that take --git-dir / --work-tree
+  fdsync repo exec [--dir DIR] COMMAND [ARGS...]
+                                  run COMMAND (lazygit, tig, ...) with the project's
+                                  repository and fdsync's git config and credentials
   fdsync repo gh-install          download the newest gh for fdsync gh (checksum-verified;
                                   not put on PATH)
 
@@ -58,6 +64,8 @@ Options:
                    --credentials FILE   pairing credentials, when no daemon runs
   attach:          --dir DIR            the project folder (default: the current folder)
                    --remote NAME        name for the remote (default: origin)
+  path:            --work-tree          the project folder instead of the repository
+  exec:            --dir DIR            the project folder (default: the current folder)
   list:            --json               machine-readable output
                    --data-dir DIR       fdsync state directory (bindings)
 
@@ -105,6 +113,16 @@ Sync:
   (the panel shows it as "Managed by fdsync"); a copy already on Windows stays
   as it was. ` + "`fdsync repo release`" + ` makes .git sync again if the folder's
   rules include it.
+
+Other git tools:
+  "fdsync repo exec lazygit" runs a tool in the project with everything
+  fdsync git has: the repository, fdsync's git config (user.name, ...) and
+  its credentials. "fdsync repo path" only prints where the repository is,
+  for tools that take it as an option:
+    lazygit --git-dir="$(fdsync repo path)" --work-tree="$(fdsync repo path --work-tree)"
+  (fish: --git-dir=(fdsync repo path)); the git such a tool runs then reads
+  only plain git's config, without fdsync's settings or credentials.
+  Neither takes Co-Authored-By lines out of commits: only fdsync git commit does.
 
 Panel:
   The connection's page lists the taken-over projects and gh's version and
@@ -699,6 +717,10 @@ func repoCmd(args []string) {
 		repoAttach(args[1:])
 	case "list", "ls":
 		repoList(args[1:])
+	case "path":
+		repoPath(args[1:])
+	case "exec":
+		repoExec(args[1:])
 	case "gh-install":
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		defer cancel()

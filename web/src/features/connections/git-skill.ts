@@ -26,6 +26,7 @@ fdsync keeps repositories in \`~/.local/share/fdsync/git/repos/\` and gh's token
 - Outside taken-over folders \`fdsync git\` is plain git, so using it everywhere is safe. \`fdsync gh\` uses fdsync's account in any folder.
 - New repositories: \`fdsync git init [DIR]\`; clones: \`fdsync git clone URL [DIR]\`. Never plain \`git init\` / \`git clone\`, which would put a \`.git\` into the project.
 - Which projects are taken over: \`fdsync repo list\`. Everything else: \`fdsync help git\`.
+- Other git tools (lazygit, tig, ...): run them with \`fdsync repo exec TOOL\`, which gives them the repository, the proxy config and the credentials. \`fdsync repo path\` (\`--work-tree\` for the project folder) only prints where the repository is; a \`--git-dir\` built from it gets neither the proxy config nor the credentials.
 - \`fdsync git\` (and the git that \`fdsync gh\` runs) has its own config, which plain \`git\` never reads:
   - Read, lowest first: what plain git reads (\`~/.gitconfig\` and the like), then the repository's, then fdsync's \`~/.config/fdsync/git/config\`, so fdsync's values win.
   - \`fdsync git config --global\` writes fdsync's config, not \`~/.gitconfig\`. Use it for what git under fdsync needs, such as \`user.name\` and \`user.email\`: \`fdsync git config --global user.name NAME\`. \`--system\` is not written.
@@ -96,6 +97,7 @@ fdsync 把仓库放在 \`~/.local/share/fdsync/git/repos/\`，把 gh 的 token �
 - 在没有被接管的目录里，\`fdsync git\` 就是普通的 git，所以统一使用不会出错。\`fdsync gh\` 在任何目录都用 fdsync 保存的账号。
 - 新建仓库用 \`fdsync git init [DIR]\`，克隆用 \`fdsync git clone URL [DIR]\`。不要用裸 \`git init\` 或 \`git clone\`，否则会在项目里生成 \`.git\`。
 - 想知道哪些项目被接管了：\`fdsync repo list\`。完整说明：\`fdsync help git\`。
+- 要用其他 git 工具（lazygit、tig 等）时，用 \`fdsync repo exec 工具名\`：它会带上仓库位置、代理配置和凭据。\`fdsync repo path\`（加 \`--work-tree\` 输出项目目录）只输出仓库位置，用它拼出来的 \`--git-dir\` 拿不到代理配置和凭据。
 - \`fdsync git\`（以及 \`fdsync gh\` 内部调用的 git）有自己的配置，直接运行的 \`git\` 读不到：
   - 读取顺序：先读普通 git 会读的配置（\`~/.gitconfig\` 等），再读仓库配置，最后读 fdsync 的 \`~/.config/fdsync/git/config\`，所以 fdsync 的值优先。
   - \`fdsync git config --global\` 写的是 fdsync 的配置，不是 \`~/.gitconfig\`。需要给代理设置 \`user.name\`、\`user.email\` 等时就用它，例如 \`fdsync git config --global user.name 名字\`。\`--system\` 不允许写。
