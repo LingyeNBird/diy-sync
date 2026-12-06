@@ -53,16 +53,16 @@ func TestRegistryFindAndManaged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{".git", "libs/inner/.git"}; !reflect.DeepEqual(got, want) {
+	if want := []string{".git", ".spr.yml", "libs/inner/.git", "libs/inner/.spr.yml"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("Managed(proj) = %v, want %v", got, want)
 	}
-	if got, _ := Managed(base); len(got) != 3 {
+	if got, _ := Managed(base); len(got) != 6 {
 		t.Fatalf("Managed(base) = %v", got)
 	}
 	if err := Unregister(nested); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := Managed(proj); !reflect.DeepEqual(got, []string{".git"}) {
+	if got, _ := Managed(proj); !reflect.DeepEqual(got, []string{".git", ".spr.yml"}) {
 		t.Fatalf("after unregister: %v", got)
 	}
 	if !strings.HasPrefix(GitDirFor(proj), filepath.Join(Home(), "repos", "proj-")) {
@@ -171,6 +171,19 @@ func TestWithConfigWins(t *testing.T) {
 	if got := user(fd); got != "fdsync-gh" {
 		t.Errorf("credentials for github.com under fdsync came from %q, want only fdsync gh", got)
 	}
+	// Tools like spr pass git their environment without the empty variables:
+	// git under fdsync must not depend on any.
+	var noEmpty []string
+	for _, kv := range fd {
+		if k, v, _ := strings.Cut(kv, "="); v != "" {
+			noEmpty = append(noEmpty, kv)
+		} else if strings.HasPrefix(k, "GIT_CONFIG") {
+			t.Errorf("empty %s under fdsync", k)
+		}
+	}
+	if got := user(noEmpty); got != "fdsync-gh" {
+		t.Errorf("without empty variables, github.com credentials came from %q", got)
+	}
 	// Other hosts: the helpers in fdsync's git config, and only those.
 	gitlab := func(env []string) string {
 		out := git(env, "protocol=https\nhost=gitlab.com\npath=o/r\n\n", "credential", "fill")
@@ -274,5 +287,153 @@ func TestRestoreXDG(t *testing.T) {
 	}
 	if _, ok := os.LookupEnv("FDSYNC_XDG_CACHE_HOME"); ok {
 		t.Error("the marker stayed")
+	}
+}
+
+// .spr.yml is in a taken-over project's folder only while spr runs, git
+// ignores it, and one the repository tracks is left alone.
+func TestPlaceSPRConfig(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	wt := t.TempDir()
+	repo := Repo{WorkTree: wt, GitDir: filepath.Join(t.TempDir(), "proj-123.git")}
+	if _, err := Git(repo, "init", "-q"); err != nil {
+		t.Fatal(err)
+	}
+	inProject := filepath.Join(wt, SPRConfigName)
+	stored := SPRConfigStore(repo)
+
+	// First run: nothing stored; spr writes one; it moves out afterwards.
+	done, err := PlaceSPRConfig(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(inProject, []byte("githubRepoOwner: o\ngithubRepoName: r\n"), 0o644)
+	if out, _ := Git(repo, "status", "--porcelain"); strings.Contains(out, SPRConfigName) {
+		t.Errorf("git status shows it: %q", out)
+	}
+	if err := done(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(inProject); err == nil {
+		t.Error("still in the project after the run")
+	}
+	if b, _ := os.ReadFile(stored); !strings.Contains(string(b), "githubRepoName: r") {
+		t.Errorf("stored = %q", b)
+	}
+
+	// Next run: it comes back for spr, changes are kept.
+	done, _ = PlaceSPRConfig(repo)
+	if b, _ := os.ReadFile(inProject); !strings.Contains(string(b), "githubRepoName: r") {
+		t.Fatalf("not back for the run: %q", b)
+	}
+	os.WriteFile(inProject, []byte("githubRepoName: r2\n"), 0o644)
+	done()
+	if b, _ := os.ReadFile(stored); string(b) != "githubRepoName: r2\n" {
+		t.Errorf("change lost: %q", b)
+	}
+	excl, _ := os.ReadFile(filepath.Join(repo.GitDir, "info", "exclude"))
+	if strings.Count(string(excl), "/"+SPRConfigName) != 1 {
+		t.Errorf("info/exclude = %q", excl)
+	}
+
+	// Tracked by the repository: the project's own, never moved.
+	os.Remove(filepath.Join(repo.GitDir, "info", "exclude"))
+	os.WriteFile(inProject, []byte("team: config\n"), 0o644)
+	Git(repo, "add", "-f", SPRConfigName)
+	done, _ = PlaceSPRConfig(repo)
+	done()
+	if b, _ := os.ReadFile(inProject); string(b) != "team: config\n" {
+		t.Errorf("tracked .spr.yml moved: %q", b)
+	}
+}
+
+func TestPointGit(t *testing.T) {
+	wt := t.TempDir()
+	repo := Repo{WorkTree: wt, GitDir: "/store/p.git"}
+	p := filepath.Join(wt, ".git")
+	done, err := PointGit(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(p); string(b) != "gitdir: /store/p.git\n" {
+		t.Fatalf(".git = %q", b)
+	}
+	// A pointer left by an interrupted run is reused, then removed.
+	done2, err := PointGit(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done2()
+	done()
+	if _, err := os.Lstat(p); err == nil {
+		t.Fatal("pointer not removed")
+	}
+	// Anything else there is not fdsync's: refused, left alone.
+	os.Mkdir(p, 0o755)
+	if _, err := PointGit(repo); err == nil {
+		t.Error("took over a real .git")
+	}
+	if fi, err := os.Lstat(p); err != nil || !fi.IsDir() {
+		t.Error("touched a real .git")
+	}
+}
+
+// ~/.spr.yml and ~/.spr.state are in the home folder only while spr runs;
+// the user's own (spr without fdsync) stay where they are.
+func TestPlaceSPRHome(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	h := func(n string) string { return filepath.Join(home, n) }
+	st := func(n string) string { return filepath.Join(Home(), "spr", "home", n) }
+
+	done, err := PlaceSPRHome()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(h(".spr.state"), []byte("runcount: 1\n"), 0o644) // spr writes it
+	done()
+	if _, err := os.Stat(h(".spr.state")); err == nil {
+		t.Error(".spr.state left in the home folder")
+	}
+	if b, _ := os.ReadFile(st(".spr.state")); string(b) != "runcount: 1\n" {
+		t.Errorf("stored = %q", b)
+	}
+
+	done, _ = PlaceSPRHome() // back for the next run, changes kept
+	if b, _ := os.ReadFile(h(".spr.state")); string(b) != "runcount: 1\n" {
+		t.Fatalf("not back: %q", b)
+	}
+	os.WriteFile(h(".spr.state"), []byte("runcount: 2\n"), 0o644)
+	done()
+	if b, _ := os.ReadFile(st(".spr.state")); string(b) != "runcount: 2\n" {
+		t.Errorf("change lost: %q", b)
+	}
+
+	// The user's own .spr.yml (fdsync keeps none): untouched.
+	os.WriteFile(h(".spr.yml"), []byte("mine: true\n"), 0o644)
+	done, _ = PlaceSPRHome()
+	done()
+	if b, _ := os.ReadFile(h(".spr.yml")); string(b) != "mine: true\n" {
+		t.Errorf("the user's .spr.yml = %q", b)
+	}
+	if _, err := os.Stat(st(".spr.yml")); err == nil {
+		t.Error("took the user's .spr.yml")
+	}
+
+	// Left by an interrupted run (fdsync keeps one too): goes back.
+	os.WriteFile(h(".spr.state"), []byte("runcount: 3\n"), 0o644)
+	done, _ = PlaceSPRHome()
+	done()
+	if _, err := os.Stat(h(".spr.state")); err == nil {
+		t.Error("leftover .spr.state stayed")
+	}
+	if b, _ := os.ReadFile(st(".spr.state")); string(b) != "runcount: 3\n" {
+		t.Errorf("leftover not kept: %q", b)
 	}
 }

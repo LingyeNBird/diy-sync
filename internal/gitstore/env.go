@@ -52,8 +52,11 @@ var testHelper string // tests: a helper instead of this executable
 // ghHosts get their credentials from fdsync gh only.
 var ghHosts = []string{"https://github.com", "https://gist.github.com"}
 
-// plainPrefix names the generated "system" files (one per set of paths).
-const plainPrefix = "plain-"
+// plainPrefix and lastPrefix name the generated config files (one per content).
+const (
+	plainPrefix = "plain-"
+	lastPrefix  = "last-"
+)
 
 // WithConfig is env for git run by fdsync (see above). Entries env already
 // has in GIT_CONFIG_COUNT stay, before fdsync's. Calling it again on its own
@@ -97,24 +100,38 @@ func WithConfig(env []string) []string {
 		out = append(out, "GIT_CONFIG_KEY_"+i+"="+key, "GIT_CONFIG_VALUE_"+i+"="+value)
 		n++
 	}
-	// Already there when env comes from WithConfig: setting them again
-	// would only repeat them.
-	if v, _ := get("GIT_CONFIG_VALUE_" + strconv.Itoa(n-1)); n < 3 || v != CredentialHelper() {
-		// Credentials: drop every helper read so far (system, ~/.gitconfig,
-		// the repository's), then fdsync's git config again with its own
-		// (GitLab and the like), then GitHub only through fdsync gh: an
-		// empty helper for a URL drops the ones before it for that URL, so
-		// gh's token never reaches another helper (e.g. store).
-		set("credential.helper", "")
-		set("include.path", mine)
-		if h := CredentialHelper(); h != "" {
-			for _, host := range ghHosts {
-				set("credential."+host+".helper", "")
-				set("credential."+host+".helper", h)
-			}
+	// Credentials: drop every helper read so far (system, ~/.gitconfig,
+	// the repository's), then fdsync's git config again with its own
+	// (GitLab and the like), then GitHub only through fdsync gh: an empty
+	// helper for a URL drops the ones before it for that URL, so gh's token
+	// never reaches another helper (e.g. store). Those lines live in a
+	// generated file, included as the one command-line entry: an empty
+	// GIT_CONFIG_VALUE_n would be lost by tools that drop empty environment
+	// variables (spr does), and git then refuses to run.
+	if f := lastFile(filepath.Dir(mine)); f != "" {
+		if v, _ := get("GIT_CONFIG_VALUE_" + strconv.Itoa(n-1)); n == 0 || v != f {
+			set("include.path", f)
 		}
+	} else if v, _ := get("GIT_CONFIG_VALUE_" + strconv.Itoa(n-1)); n == 0 || v != mine {
+		set("include.path", mine) // can't write the file: fdsync's values still win
 	}
 	return append(out, "GIT_CONFIG_COUNT="+strconv.Itoa(n), "GH_CONFIG_DIR="+GHConfigDir())
+}
+
+// lastFile returns the generated config git under fdsync reads last (see
+// WithConfig), writing it into dir if needed; "" if it can't be written.
+func lastFile(dir string) string {
+	mine := GitConfigFile()
+	var b strings.Builder
+	b.WriteString("# Written by fdsync: read last by git run through fdsync. Not for editing;\n" +
+		"# fdsync's own settings are in " + mine + ".\n" +
+		"[credential]\n\thelper =\n[include]\n\tpath = " + quote(mine) + "\n")
+	if h := CredentialHelper(); h != "" {
+		for _, host := range ghHosts {
+			b.WriteString("[credential " + quote(host) + "]\n\thelper =\n\thelper = " + quote(h) + "\n")
+		}
+	}
+	return writeGenerated(dir, lastPrefix, b.String())
 }
 
 // plainFile returns the generated "system" config that includes what plain
@@ -156,19 +173,25 @@ func plainFile(env []string, get func(string) (string, bool), mine string) strin
 	for _, f := range files {
 		b.WriteString("\tpath = " + quote(f) + "\n")
 	}
-	sum := sha256.Sum256([]byte(b.String()))
-	p := filepath.Join(dir, plainPrefix+hex.EncodeToString(sum[:4])+".config")
-	if old, err := os.ReadFile(p); err == nil && string(old) == b.String() {
+	return writeGenerated(dir, plainPrefix, b.String())
+}
+
+// writeGenerated writes content to dir/<prefix><hash>.config unless it is
+// already there, and returns that path ("" on failure).
+func writeGenerated(dir, prefix, content string) string {
+	sum := sha256.Sum256([]byte(content))
+	p := filepath.Join(dir, prefix+hex.EncodeToString(sum[:4])+".config")
+	if old, err := os.ReadFile(p); err == nil && string(old) == content {
 		return p
 	}
 	if err := EnsureDir(dir); err != nil {
 		return ""
 	}
-	tmp, err := os.CreateTemp(dir, ".plain-*")
+	tmp, err := os.CreateTemp(dir, "."+prefix+"*")
 	if err != nil {
 		return ""
 	}
-	_, err = tmp.WriteString(b.String())
+	_, err = tmp.WriteString(content)
 	if cerr := tmp.Close(); err == nil {
 		err = cerr
 	}

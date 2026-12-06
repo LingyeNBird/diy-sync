@@ -319,3 +319,65 @@ func TestRepoTarget(t *testing.T) {
 		t.Errorf("dropped project: %v", err)
 	}
 }
+
+// fdsync spr gives spr the token and spr_reword_helper's folder, and puts
+// .spr.yml away afterwards.
+func TestRunSPR(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GITHUB_TOKEN", "the-callers")
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	wt := canonicalOr(t.TempDir())
+	repo := gitstore.Repo{WorkTree: wt, GitDir: filepath.Join(t.TempDir(), "p.git")}
+	gitstore.Git(repo, "init", "-q")
+	if err := gitstore.Register(repo); err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	out := filepath.Join(t.TempDir(), "seen")
+	// A stand-in git-spr: records what it got and writes its config.
+	os.WriteFile(filepath.Join(bin, "git-spr"), []byte(`#!/bin/sh
+{ echo "token=$GITHUB_TOKEN"; echo "gitdir=$GIT_DIR"; echo "args=$*"
+  echo "helper=$(command -v spr_reword_helper)"; echo "pointer=$(cat .git)"; } > `+out+`
+echo "githubHost: github.example" > .spr.yml
+echo "runcount: 1" > "$HOME/.spr.state"
+exit 3
+`), 0o755)
+	os.WriteFile(filepath.Join(bin, "spr_reword_helper"), []byte("#!/bin/sh\n"), 0o755)
+	var asked string
+	code, err := runSPR(filepath.Join(bin, "git-spr"), []string{"status", "--detail"}, wt, func(h string) (string, error) {
+		asked = h
+		return "from-fdsync-gh", nil
+	})
+	if err != nil || code != 3 {
+		t.Fatalf("runSPR = %d, %v", code, err)
+	}
+	seen, _ := os.ReadFile(out)
+	for _, want := range []string{"token=from-fdsync-gh", "gitdir=" + repo.GitDir, "args=status --detail", "helper=" + filepath.Join(bin, "spr_reword_helper"), "pointer=gitdir: " + repo.GitDir} {
+		if !strings.Contains(string(seen), want) {
+			t.Errorf("spr saw %q, want %q", seen, want)
+		}
+	}
+	if asked != "github.com" {
+		t.Errorf("token asked for %q", asked)
+	}
+	if _, err := os.Stat(filepath.Join(wt, ".spr.yml")); err == nil {
+		t.Error(".spr.yml left in the project")
+	}
+	if _, err := os.Lstat(filepath.Join(wt, ".git")); err == nil {
+		t.Error(".git pointer left in the project")
+	}
+	if _, err := os.Stat(filepath.Join(home, ".spr.state")); err == nil {
+		t.Error(".spr.state left in the home folder")
+	}
+	// The next run reads the host from the stored config.
+	runSPR(filepath.Join(bin, "git-spr"), nil, wt, func(h string) (string, error) { asked = h; return "t", nil })
+	if asked != "github.example" {
+		t.Errorf("second run asked for %q, want the .spr.yml host", asked)
+	}
+}

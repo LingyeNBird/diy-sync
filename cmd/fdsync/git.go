@@ -57,6 +57,18 @@ Usage:
                                   repository and fdsync's git config and credentials
   fdsync repo gh-install          download the newest gh for fdsync gh (checksum-verified;
                                   not put on PATH)
+  fdsync repo spr-install         the same for spr (github.com/ejoffe/spr), for fdsync spr
+
+  fdsync spr <spr arguments>      git spr (stacked pull requests) in the project, as fdsync
+                                  git runs git, plus: fdsync gh's token as GITHUB_TOKEN for
+                                  that run only (spr can't read fdsync gh's config). In a
+                                  taken-over project, only while spr runs: a .git pointer
+                                  file (spr opens the repository with go-git, which ignores
+                                  GIT_DIR) and spr's .spr.yml, which names the GitHub owner
+                                  and repository: kept in ~/.local/share/fdsync/git/spr
+                                  otherwise; neither ever syncs, git ignores .spr.yml.
+                                  Likewise spr's ~/.spr.yml and ~/.spr.state (unless they
+                                  are your own, from spr without fdsync)
 
 Options:
   adopt, release:  --data-dir DIR       fdsync state directory (to reach the daemon)
@@ -153,6 +165,8 @@ GUIDE FOR AI ASSISTANTS
     store/cache or ~/.git-credentials, never put a token in a remote URL, a
     shell profile, .env, project files, other tools, or GH_TOKEN/GITHUB_TOKEN,
     and never read or print a token ("gh auth token", hosts.yml).
+  - Stacked pull requests: "fdsync spr update" / "status" / "merge" (not
+    plain "git spr", which finds neither token nor config).
   - Not signed in: ask the user to run "fdsync gh auth login" themselves.
 `
 
@@ -721,6 +735,14 @@ func repoCmd(args []string) {
 		repoPath(args[1:])
 	case "exec":
 		repoExec(args[1:])
+	case "spr-install":
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer cancel()
+		v, err := gitstore.InstallSPR(ctx)
+		if err != nil {
+			fatal(err)
+		}
+		fmt.Printf("spr %s installed for fdsync spr (%s).\n", v, filepath.Dir(gitstore.SPRBinary()))
 	case "gh-install":
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		defer cancel()

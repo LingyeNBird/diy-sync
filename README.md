@@ -46,6 +46,8 @@ fdsync gh auth login         # gh's token goes to ~/.config/fdsync/gh, not ~/.co
 fdsync repo list             # taken-over projects; fdsync repo release gives one back
 fdsync git commit ...        # as git commit; a Co-Authored-By line and all after it are removed, with a warning
 fdsync repo exec lazygit     # another git tool, with the repository, fdsync's git config and credentials
+fdsync repo spr-install      # spr (stacked pull requests, github.com/ejoffe/spr), checksum-verified
+fdsync spr update            # git spr, with fdsync gh's token; its .git pointer and .spr.yml only while it runs
 fdsync repo path             # where the repository is (--work-tree: the project folder), for --git-dir options
 fdsync repo drop             # delete the git history (the files stay) — only after approval in the panel
 fdsync repo attach URL [REF] # a new repository from URL, HEAD at a branch, tag or commit; files untouched

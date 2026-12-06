@@ -173,8 +173,9 @@ func Unregister(workTree string) error {
 	return save(kept)
 }
 
-// Managed returns, as slash paths relative to root, the `.git` of every
-// taken-over project inside root ("." becomes ".git"). They never sync.
+// Managed returns, as slash paths relative to root, the `.git` (and spr's
+// .spr.yml) of every taken-over project inside root ("." becomes ".git").
+// They never sync.
 func Managed(root string) ([]string, error) {
 	repos, err := List()
 	if err != nil || len(repos) == 0 {
@@ -192,7 +193,8 @@ func Managed(root string) ([]string, error) {
 		if err != nil {
 			continue
 		}
-		out = append(out, path.Join(filepath.ToSlash(rel), ".git"))
+		// .git, and spr's config while fdsync spr has it in the folder.
+		out = append(out, path.Join(filepath.ToSlash(rel), ".git"), path.Join(filepath.ToSlash(rel), SPRConfigName))
 	}
 	sort.Strings(out)
 	return out, nil
