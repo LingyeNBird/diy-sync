@@ -58,6 +58,7 @@ import { OnlineDot } from '@/components/status'
 import { can, ItemDetails, useItemActions, type ItemActions } from './item-actions'
 import { NewBindingDialog } from './new-binding-dialog'
 import { UpgradeClientButton } from './upgrade-button'
+import { GitSkillDialog } from './git-skill-dialog'
 import { NameFilter, StatusFilter } from './tree-filters'
 
 export function ConnectionDetail({ connectionId }: { connectionId: string }) {
@@ -132,7 +133,7 @@ export function ConnectionDetail({ connectionId }: { connectionId: string }) {
           </code>
         </div>
       )}
-      {(conn.git?.repos.length || conn.git?.gh.installed || gitDrops.some((d) => d.connectionId === conn.id)) && (
+      {(conn.git || gitDrops.some((d) => d.connectionId === conn.id)) && (
         <GitBlock conn={conn} bindings={bs} />
       )}
       {binding ? (
@@ -563,14 +564,16 @@ function GitBlock({ conn, bindings }: { conn: Connection; bindings: Binding[] })
     <div className='rounded-md border px-4 py-3 text-sm'>
       <div className='flex flex-wrap items-center justify-between gap-2'>
         <span className='font-medium'>{t('connection.git')}</span>
-        <span className='text-muted-foreground'>
+        <span className='flex items-center gap-3 text-muted-foreground'>
           {!gh.installed
             ? t('connection.ghMissing')
             : accounts
               ? t('connection.ghSignedIn', { gh: label, accounts })
               : t('connection.ghSignedOut', { gh: label })}
+          <GitSkillDialog />
         </span>
       </div>
+      {git.repos.length === 0 && <div className='mt-1 text-muted-foreground'>{t('connection.gitNone')}</div>}
       {drops.map((d) => (
         <DropRequest key={d.id} drop={d} />
       ))}

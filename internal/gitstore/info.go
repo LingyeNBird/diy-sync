@@ -29,7 +29,7 @@ func Env(repo *Repo) []string {
 	if repo != nil && repo.GitDir != "" {
 		env = append(env, "GIT_DIR="+repo.GitDir, "GIT_WORK_TREE="+repo.WorkTree)
 	}
-	return append(env, "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
+	return append(WithConfig(env), "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
 }
 
 // Git runs git for repo and returns its standard output.

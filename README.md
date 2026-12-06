@@ -42,7 +42,7 @@ fdsync git status            # git, using that repository (plain git outside tak
 fdsync git init [DIR]        # a new repository, kept outside DIR from the start
 fdsync git clone URL [DIR]   # the same for a clone
 fdsync repo gh-install       # the newest gh (checksum-verified), not on PATH
-fdsync gh auth login         # gh's token goes to ~/.config/fdsync/gh, not ~/.config/gh
+fdsync gh auth login         # gh's token goes to ~/.config/fdsync/gh, not ~/.config/gh or a keyring
 fdsync repo list             # taken-over projects; fdsync repo release gives one back
 fdsync repo drop             # delete the git history (the files stay) — only after approval in the panel
 fdsync repo attach URL [REF] # a new repository from URL, HEAD at a branch, tag or commit; files untouched
@@ -52,6 +52,12 @@ A taken-over project's `.git` never syncs from then on, in either direction
 (the panel shows it as "Managed by fdsync"); a copy already on Windows stays
 as it was. `fdsync repo adopt` lets a running daemon finish a round first, so
 moving `.git` away is never taken for a deletion.
+
+Credentials stay inside fdsync: git run by fdsync uses fdsync gh as its only
+credential helper (whatever ~/.gitconfig or the repository set is dropped;
+`-c credential.*` and the like are refused), and what `fdsync gh auth` would
+write into ~/.gitconfig goes to ~/.config/fdsync/git/config, which only git
+run by fdsync reads, after the usual files. Plain git sees none of it.
 
 `fdsync repo drop` asks the server and waits (10 minutes): the dashboard and
 the connection page show the request with a code, and nothing is deleted

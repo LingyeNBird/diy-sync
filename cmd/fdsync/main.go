@@ -64,10 +64,11 @@ Usage:
   fdsync clip   [list|get|help] [flags]   list, fetch, or show AI usage guide for Windows screenshots
   fdsync git    <git arguments>           git, with a taken-over project's .git kept outside the project
   fdsync gh     <gh arguments>            gh, with its token kept in fdsync's config
-  fdsync repo   adopt|release|list|gh-install   take projects over / give them back (see "fdsync help git")
+  fdsync repo   adopt|release|drop|attach|list|gh-install
+                                          take projects over, drop or attach a repository ("fdsync help git")
   fdsync status                           show the connection and bindings
   fdsync upgrade [--check]                check for and install the newest release (restarts daemon)
-  fdsync help   [clip|git]                show usage help ("fdsync help clip" / "fdsync help git": guides incl. for AI)
+  fdsync help   [clip|git|gh|repo]        show usage help ("fdsync help clip" / "fdsync help git": guides incl. for AI)
   fdsync install-service                  write a systemd user unit for the daemon
   fdsync version                          print the version
 
