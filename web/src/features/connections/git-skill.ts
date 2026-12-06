@@ -63,7 +63,7 @@ Credentials live only where fdsync keeps them (\`~/.config/fdsync/gh/\`, \`~/.co
 ## Also
 
 - Files edited on the Windows side may turn CRLF; \`fdsync git status\` then shows them modified although the content may be the same. Before committing, check the real changes with \`fdsync git diff --ignore-cr-at-eol --stat\`.
-- Commit and push only as the user wants: nothing unasked, and on the default branch create a branch first.
+- Commit and push only as the user wants: nothing unasked, and creating a branch needs the user's permission first.
 `
 
 export const GIT_SKILL_ZH = `---
@@ -128,5 +128,5 @@ fdsync 把仓库放在 \`~/.local/share/fdsync/git/repos/\`，把 gh 的 token �
 ## 其他注意事项
 
 - 在 Windows 那边编辑过的文件可能变成 CRLF，\`fdsync git status\` 会显示它们被修改了，但内容可能没变。提交前用 \`fdsync git diff --ignore-cr-at-eol --stat\` 确认实际改动。
-- 提交和推送照常遵守用户的要求：用户没要求就不提交、不推送；如果当前在默认分支上，先建分支。
+- 提交和推送照常遵守用户的要求：用户没要求就不提交、不推送；建立分支必须先获得用户许可。
 `
