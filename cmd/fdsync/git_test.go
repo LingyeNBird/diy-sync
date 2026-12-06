@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -198,5 +200,78 @@ func TestConfigRefusal(t *testing.T) {
 		if got := configRefusal(c.args) != ""; got != c.refuse {
 			t.Errorf("configRefusal(%q) refuses = %v, want %v (%s)", c.args, got, c.refuse, configRefusal(c.args))
 		}
+	}
+}
+
+func TestStripCoAuthors(t *testing.T) {
+	for in, want := range map[string]string{
+		"fix: x\n\nbody\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n": "fix: x\n\nbody\n",
+		"fix: x\n\nco-authored-by: a <a@x>\nSigned-off-by: b\nmore\n":        "fix: x\n",
+		"fix: x\n\n  CO-AUTHORED-BY : a\n":                                   "fix: x\n",
+		"fix: x\n\nGenerated with AI\n\nCo-Authored-By: a\n":                 "fix: x\n\nGenerated with AI\n",
+		"Co-Authored-By: a\n": "",
+	} {
+		got, ok := stripCoAuthors(in)
+		if !ok || got != want {
+			t.Errorf("stripCoAuthors(%q) = %q, %v; want %q", in, got, ok, want)
+		}
+	}
+	if _, ok := stripCoAuthors("fix: mention co-authored-by in docs\n"); ok {
+		t.Error("cut a line that only mentions it")
+	}
+}
+
+// A commit that ends up with Co-Authored-By lines gets them taken out, and
+// only its message changes: other staged changes stay staged.
+func TestCleanCommit(t *testing.T) {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git not installed")
+	}
+	dir := t.TempDir()
+	env := append(os.Environ(), "HOME="+dir, "GIT_CONFIG_NOSYSTEM=1", "GIT_AUTHOR_NAME=a", "GIT_AUTHOR_EMAIL=a@x",
+		"GIT_COMMITTER_NAME=a", "GIT_COMMITTER_EMAIL=a@x")
+	global := []string{"-C", dir}
+	run := func(args ...string) string {
+		t.Helper()
+		out, err := gitOut(git, env, global, nil, args...)
+		if err != nil {
+			t.Fatal(args, err)
+		}
+		return out
+	}
+	run("init", "-q", "-b", "main")
+	os.WriteFile(filepath.Join(dir, "a"), []byte("1"), 0o644)
+	os.WriteFile(filepath.Join(dir, "b"), []byte("1"), 0o644)
+	run("add", "a", "b")
+	run("commit", "-q", "-m", "first")
+	os.WriteFile(filepath.Join(dir, "a"), []byte("2"), 0o644)
+	os.WriteFile(filepath.Join(dir, "b"), []byte("2"), 0o644)
+	run("add", "b") // staged, not part of the next commit
+	// A hook that would add the line again must not run on the rewrite.
+	hook := filepath.Join(dir, ".git", "hooks", "commit-msg")
+	os.WriteFile(hook, []byte("#!/bin/sh\necho 'Co-Authored-By: hook <h@x>' >> \"$1\"\n"), 0o755)
+	run("commit", "-q", "-m", "second\n\nbody\n\nCo-Authored-By: Claude <noreply@anthropic.com>", "--", "a")
+	head := revParse(git, env, global)
+	tree := run("rev-parse", "HEAD^{tree}")
+
+	newHash, cut, err := cleanCommit(git, env, global, head)
+	if err != nil || !cut || newHash == head {
+		t.Fatalf("cleanCommit = %q, %v, %v", newHash, cut, err)
+	}
+	if msg := run("log", "-1", "--format=%B"); strings.TrimSpace(msg) != "second\n\nbody" {
+		t.Errorf("message = %q", msg)
+	}
+	if got := run("rev-parse", "HEAD^{tree}"); got != tree {
+		t.Error("the commit's content changed")
+	}
+	if got := run("diff", "--cached", "--name-only"); strings.TrimSpace(got) != "b" {
+		t.Errorf("staged after the rewrite: %q, want b still staged", got)
+	}
+	if n := strings.TrimSpace(run("rev-list", "--count", "HEAD")); n != "2" {
+		t.Errorf("%s commits, want 2 (amended, not added)", n)
+	}
+	if _, cut, _ := cleanCommit(git, env, global, newHash); cut {
+		t.Error("cut a clean message")
 	}
 }

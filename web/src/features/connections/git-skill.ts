@@ -67,6 +67,7 @@ Credentials live only where fdsync keeps them (\`~/.config/fdsync/gh/\`, and the
 ## Also
 
 - Files edited on the Windows side may turn CRLF; \`fdsync git status\` then shows them modified although the content may be the same. Before committing, check the real changes with \`fdsync git diff --ignore-cr-at-eol --stat\`.
+- Never put \`Co-Authored-By:\` or similar attribution into a commit message. \`fdsync git commit\` removes that line and everything after it (the commit stays, only its message changes) and prints a warning: seeing it means you broke this rule.
 - Commit and push only as the user wants: nothing unasked, and creating a branch needs the user's permission first.
 `
 
@@ -136,5 +137,6 @@ fdsync 把仓库放在 \`~/.local/share/fdsync/git/repos/\`，把 gh 的 token �
 ## 其他注意事项
 
 - 在 Windows 那边编辑过的文件可能变成 CRLF，\`fdsync git status\` 会显示它们被修改了，但内容可能没变。提交前用 \`fdsync git diff --ignore-cr-at-eol --stat\` 确认实际改动。
+- 提交信息里永远不要带 \`Co-Authored-By:\` 之类的署名。\`fdsync git commit\` 会自动删掉这一行及之后的所有内容（提交本身保留，只改信息），并输出警告；看到警告说明你违反了这条规则。
 - 提交和推送照常遵守用户的要求：用户没要求就不提交、不推送；建立分支必须先获得用户许可。
 `

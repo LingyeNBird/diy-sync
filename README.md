@@ -44,6 +44,7 @@ fdsync git clone URL [DIR]   # the same for a clone
 fdsync repo gh-install       # the newest gh (checksum-verified), not on PATH
 fdsync gh auth login         # gh's token goes to ~/.config/fdsync/gh, not ~/.config/gh or a keyring
 fdsync repo list             # taken-over projects; fdsync repo release gives one back
+fdsync git commit ...        # as git commit; a Co-Authored-By line and all after it are removed, with a warning
 fdsync repo drop             # delete the git history (the files stay) — only after approval in the panel
 fdsync repo attach URL [REF] # a new repository from URL, HEAD at a branch, tag or commit; files untouched
 ```

@@ -28,6 +28,9 @@ Usage:
   fdsync gh  <gh arguments>       run gh with its token in fdsync's config, not ~/.config/gh;
                                   in a taken-over project gh finds its repository as usual
 
+  fdsync git commit ...           as git commit, but a "Co-Authored-By:" line and everything
+                                  after it are taken out of the message (the commit's content
+                                  stays), with a warning
   fdsync git init [DIR]           new repository, kept outside DIR from the start
   fdsync git clone URL [DIR]      clone; DIR gets the files, the repository stays outside
 
@@ -115,6 +118,9 @@ GUIDE FOR AI ASSISTANTS
     nothing, and that is expected. Use "fdsync git ..." exactly as you would
     use "git ...", and "fdsync gh ..." exactly as you would use "gh ...";
     use "fdsync git init" / "fdsync git clone" for new repositories.
+  - Never put "Co-Authored-By:" (or similar attribution) into a commit
+    message: fdsync git commit takes it out, with everything after it, and
+    warns.
   - Don't run "fdsync repo adopt/release/drop/attach" unless the user asks.
     drop waits for the user's approval in the panel: tell them the code; don't
     try to approve it yourself. Ask before anything that overwrites files
@@ -151,8 +157,14 @@ func gitCmd(args []string) {
 			fatal(errors.New(why))
 		}
 	}
+	run := func(repo *gitstore.Repo) {
+		if sub == "commit" {
+			gitCommit(repo, args, at) // no Co-Authored-By lines
+		}
+		execGit(repo, args)
+	}
 	if explicit {
-		execGit(nil, args) // --git-dir / --work-tree given: the caller decides
+		run(nil) // --git-dir / --work-tree given: the caller decides
 	}
 	switch sub {
 	case "init":
@@ -168,12 +180,12 @@ func gitCmd(args []string) {
 		fatal(err)
 	}
 	if !ok {
-		execGit(nil, args)
+		run(nil)
 	}
 	if repo.GitDir == "" {
 		fatal(fmt.Errorf("%s has no repository (it was dropped): attach one with `fdsync repo attach URL [REF]`, or `fdsync git init`", repo.WorkTree))
 	}
-	execGit(&repo, args)
+	run(&repo)
 }
 
 // credentialOverride finds a -c or --config-env option (before the
