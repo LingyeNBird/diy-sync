@@ -83,6 +83,7 @@ func TestGitInfoOnDemand(t *testing.T) {
 		t.Skip("git not installed")
 	}
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir()) // not the user's fdsync git config (its user.name would win)
 	e := newEnv(t, "a/")
 	p := newPanel(t, e)
 	p.login()
