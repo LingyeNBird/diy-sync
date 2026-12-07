@@ -54,6 +54,13 @@ const zhCN: Messages = {
     pairing: '配对',
     server: '服务端',
     settings: '设置',
+    help: '帮助',
+    docs: '使用文档',
+  },
+  docs: {
+    title: '使用文档',
+    description: 'fdsync 各个命令的用法，以及各部分是怎样配合工作的。',
+    contents: '目录',
   },
   sidebar: {
     unreachable: '无法连接服务端',

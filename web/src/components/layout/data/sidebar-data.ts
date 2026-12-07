@@ -1,5 +1,6 @@
 import {
   Activity,
+  BookOpen,
   Columns2,
   FolderSync,
   GitCompareArrows,
@@ -27,7 +28,11 @@ export const sidebarData: SidebarData = {
       title: 'nav.sync',
       items: [
         { title: 'nav.folders', url: '/folders', icon: FolderSync },
-        { title: 'nav.connections', url: '/connections', icon: MonitorSmartphone },
+        {
+          title: 'nav.connections',
+          url: '/connections',
+          icon: MonitorSmartphone,
+        },
         { title: 'nav.browser', url: '/browse', icon: Columns2 },
         { title: 'nav.clipboard', url: '/clipboard', icon: Images },
         { title: 'nav.trash', url: '/trash', icon: Trash2 },
@@ -37,6 +42,10 @@ export const sidebarData: SidebarData = {
     {
       title: 'nav.server',
       items: [{ title: 'nav.settings', url: '/settings', icon: Settings }],
+    },
+    {
+      title: 'nav.help',
+      items: [{ title: 'nav.docs', url: '/docs', icon: BookOpen }],
     },
   ],
 }

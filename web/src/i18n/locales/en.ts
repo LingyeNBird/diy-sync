@@ -50,6 +50,13 @@ const en = {
     pairing: 'Pairing',
     server: 'Server',
     settings: 'Settings',
+    help: 'Help',
+    docs: 'Documentation',
+  },
+  docs: {
+    title: 'Documentation',
+    description: 'What every fdsync command does and how the pieces fit together.',
+    contents: 'Contents',
   },
   sidebar: {
     unreachable: 'Server not reachable',

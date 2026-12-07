@@ -21,6 +21,7 @@ import { Route as AuthenticatedTrashIndexRouteImport } from './routes/_authentic
 import { Route as AuthenticatedSettingsIndexRouteImport } from './routes/_authenticated/settings/index'
 import { Route as AuthenticatedPairIndexRouteImport } from './routes/_authenticated/pair/index'
 import { Route as AuthenticatedFoldersIndexRouteImport } from './routes/_authenticated/folders/index'
+import { Route as AuthenticatedDocsIndexRouteImport } from './routes/_authenticated/docs/index'
 import { Route as AuthenticatedConnectionsIndexRouteImport } from './routes/_authenticated/connections/index'
 import { Route as AuthenticatedConflictsIndexRouteImport } from './routes/_authenticated/conflicts/index'
 import { Route as AuthenticatedClipboardIndexRouteImport } from './routes/_authenticated/clipboard/index'
@@ -90,6 +91,11 @@ const AuthenticatedFoldersIndexRoute =
     path: '/folders/',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedDocsIndexRoute = AuthenticatedDocsIndexRouteImport.update({
+  id: '/docs/',
+  path: '/docs/',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedConnectionsIndexRoute =
   AuthenticatedConnectionsIndexRouteImport.update({
     id: '/connections/',
@@ -148,6 +154,7 @@ export interface FileRoutesByFullPath {
   '/clipboard/': typeof AuthenticatedClipboardIndexRoute
   '/conflicts/': typeof AuthenticatedConflictsIndexRoute
   '/connections/': typeof AuthenticatedConnectionsIndexRoute
+  '/docs/': typeof AuthenticatedDocsIndexRoute
   '/folders/': typeof AuthenticatedFoldersIndexRoute
   '/pair/': typeof AuthenticatedPairIndexRoute
   '/settings/': typeof AuthenticatedSettingsIndexRoute
@@ -168,6 +175,7 @@ export interface FileRoutesByTo {
   '/clipboard': typeof AuthenticatedClipboardIndexRoute
   '/conflicts': typeof AuthenticatedConflictsIndexRoute
   '/connections': typeof AuthenticatedConnectionsIndexRoute
+  '/docs': typeof AuthenticatedDocsIndexRoute
   '/folders': typeof AuthenticatedFoldersIndexRoute
   '/pair': typeof AuthenticatedPairIndexRoute
   '/settings': typeof AuthenticatedSettingsIndexRoute
@@ -190,6 +198,7 @@ export interface FileRoutesById {
   '/_authenticated/clipboard/': typeof AuthenticatedClipboardIndexRoute
   '/_authenticated/conflicts/': typeof AuthenticatedConflictsIndexRoute
   '/_authenticated/connections/': typeof AuthenticatedConnectionsIndexRoute
+  '/_authenticated/docs/': typeof AuthenticatedDocsIndexRoute
   '/_authenticated/folders/': typeof AuthenticatedFoldersIndexRoute
   '/_authenticated/pair/': typeof AuthenticatedPairIndexRoute
   '/_authenticated/settings/': typeof AuthenticatedSettingsIndexRoute
@@ -212,6 +221,7 @@ export interface FileRouteTypes {
     | '/clipboard/'
     | '/conflicts/'
     | '/connections/'
+    | '/docs/'
     | '/folders/'
     | '/pair/'
     | '/settings/'
@@ -232,6 +242,7 @@ export interface FileRouteTypes {
     | '/clipboard'
     | '/conflicts'
     | '/connections'
+    | '/docs'
     | '/folders'
     | '/pair'
     | '/settings'
@@ -253,6 +264,7 @@ export interface FileRouteTypes {
     | '/_authenticated/clipboard/'
     | '/_authenticated/conflicts/'
     | '/_authenticated/connections/'
+    | '/_authenticated/docs/'
     | '/_authenticated/folders/'
     | '/_authenticated/pair/'
     | '/_authenticated/settings/'
@@ -355,6 +367,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedFoldersIndexRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/docs/': {
+      id: '/_authenticated/docs/'
+      path: '/docs'
+      fullPath: '/docs/'
+      preLoaderRoute: typeof AuthenticatedDocsIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/connections/': {
       id: '/_authenticated/connections/'
       path: '/connections'
@@ -416,6 +435,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedClipboardIndexRoute: typeof AuthenticatedClipboardIndexRoute
   AuthenticatedConflictsIndexRoute: typeof AuthenticatedConflictsIndexRoute
   AuthenticatedConnectionsIndexRoute: typeof AuthenticatedConnectionsIndexRoute
+  AuthenticatedDocsIndexRoute: typeof AuthenticatedDocsIndexRoute
   AuthenticatedFoldersIndexRoute: typeof AuthenticatedFoldersIndexRoute
   AuthenticatedPairIndexRoute: typeof AuthenticatedPairIndexRoute
   AuthenticatedSettingsIndexRoute: typeof AuthenticatedSettingsIndexRoute
@@ -432,6 +452,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedClipboardIndexRoute: AuthenticatedClipboardIndexRoute,
   AuthenticatedConflictsIndexRoute: AuthenticatedConflictsIndexRoute,
   AuthenticatedConnectionsIndexRoute: AuthenticatedConnectionsIndexRoute,
+  AuthenticatedDocsIndexRoute: AuthenticatedDocsIndexRoute,
   AuthenticatedFoldersIndexRoute: AuthenticatedFoldersIndexRoute,
   AuthenticatedPairIndexRoute: AuthenticatedPairIndexRoute,
   AuthenticatedSettingsIndexRoute: AuthenticatedSettingsIndexRoute,
