@@ -319,3 +319,56 @@ func TestRepoTarget(t *testing.T) {
 		t.Errorf("dropped project: %v", err)
 	}
 }
+
+func TestFirstPos(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		want int
+	}{
+		{[]string{"clone", "src", "dst"}, 1},
+		{[]string{"clone", "-b", "main", "--depth=1", "src"}, 4},
+		{[]string{"clone", "--origin", "up", "-q", "--", "-src"}, 5},
+		{[]string{"clone", "-q"}, -1},
+		{[]string{"clone", "--"}, -1},
+	} {
+		if got := firstPos(c.args, 1, cloneWithValue); got != c.want {
+			t.Errorf("firstPos(%q) = %d, want %d", c.args, got, c.want)
+		}
+	}
+}
+
+func TestLocalSource(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	base := canonicalOr(t.TempDir())
+	wt := filepath.Join(base, "proj")
+	os.MkdirAll(filepath.Join(wt, "sub"), 0o755)
+	os.MkdirAll(wt+"-b", 0o755)
+	repo := gitstore.Repo{WorkTree: wt, GitDir: filepath.Join(base, "store", "r.git")}
+	if err := gitstore.Register(repo); err != nil {
+		t.Fatal(err)
+	}
+	for src, want := range map[string]string{
+		wt:                              repo.GitDir,
+		wt + "/":                        repo.GitDir,
+		"proj":                          repo.GitDir,
+		"./proj/":                       repo.GitDir,
+		"file://" + wt:                  "file://" + repo.GitDir,
+		wt + "/sub":                     "", // inside, not the project: git's own error
+		wt + "-b":                       "", // a sibling with the same prefix
+		"https://github.com/o/proj.git": "",
+		"git@github.com:o/proj.git":     "",
+		"proj:x":                        "", // host:path
+	} {
+		got, err := localSource(base, src)
+		if err != nil || got != want {
+			t.Errorf("localSource(%q) = %q, %v; want %q", src, got, err, want)
+		}
+	}
+	if err := gitstore.SetGitDir(wt, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := localSource(base, wt); err == nil || !strings.Contains(err.Error(), "dropped") {
+		t.Errorf("dropped project: %v", err)
+	}
+}

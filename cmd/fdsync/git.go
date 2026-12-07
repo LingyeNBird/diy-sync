@@ -32,7 +32,11 @@ Usage:
                                   after it are taken out of the message (the commit's content
                                   stays), with a warning
   fdsync git init [DIR]           new repository, kept outside DIR from the start
-  fdsync git clone URL [DIR]      clone; DIR gets the files, the repository stays outside
+  fdsync git clone URL [DIR]      clone; DIR gets the files, the repository stays outside.
+                                  URL may be a project fdsync took over (its folder): the
+                                  clone comes from fdsync's repository for it, which becomes
+                                  origin. Use this instead of "git worktree", whose new folder
+                                  would get a .git
 
   fdsync repo adopt   [DIR]       take over a project: move DIR/.git out of it. A running
                                   daemon finishes a sync round first, so the move is never
@@ -566,9 +570,21 @@ func gitInit(dir string, args []string, at int) bool {
 	return true
 }
 
-// gitClone clones with the repository outside the new folder.
+// gitClone clones with the repository outside the new folder. A source that
+// is a project fdsync took over (it has no .git) is cloned from fdsync's
+// repository for it, which also becomes origin.
 func gitClone(args []string, at int, dir string) {
 	_, pos, has := splitArgs(args[at+1:], cloneWithValue)
+	if i := firstPos(args, at+1, cloneWithValue); i >= 0 {
+		src, err := localSource(dir, args[i])
+		if err != nil {
+			fatal(err)
+		}
+		if src != "" {
+			args = append([]string{}, args...)
+			args[i] = src
+		}
+	}
 	if has["--separate-git-dir"] || has["--bare"] || has["--mirror"] || len(pos) == 0 {
 		execGit(nil, args) // no work tree, or the caller decides: plain git
 	}
@@ -614,6 +630,54 @@ func gitClone(args []string, at int, dir string) {
 	if err := gitstore.Register(repo); err != nil {
 		fatal(err)
 	}
+}
+
+// firstPos is the index in args of the first positional argument from
+// args[from] on (see splitArgs), or -1.
+func firstPos(args []string, from int, withValue map[string]bool) int {
+	for i := from; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			if i+1 < len(args) {
+				return i + 1
+			}
+			return -1
+		}
+		if strings.HasPrefix(a, "-") && a != "-" {
+			if withValue[a] {
+				i++
+			}
+			continue
+		}
+		return i
+	}
+	return -1
+}
+
+// localSource returns fdsync's repository for a clone source that is the
+// folder of a project fdsync took over (a path or a file:// URL, as git
+// reads them), keeping the file:// form; "" for any other source.
+func localSource(dir, src string) (string, error) {
+	p, scheme := src, ""
+	if rest, ok := strings.CutPrefix(src, "file://"); ok {
+		p, scheme = rest, "file://"
+	} else if c := strings.IndexByte(src, ':'); c >= 0 {
+		if s := strings.IndexByte(src, '/'); s < 0 || c < s {
+			return "", nil // a URL or host:path
+		}
+	}
+	if p == "" {
+		return "", nil
+	}
+	p = resolvePath(dir, p)
+	repo, ok, err := gitstore.Find(p)
+	if err != nil || !ok || repo.WorkTree != p {
+		return "", err
+	}
+	if repo.GitDir == "" {
+		return "", fmt.Errorf("%s has no repository (it was dropped): nothing to clone", repo.WorkTree)
+	}
+	return scheme + repo.GitDir, nil
 }
 
 // humanish is the folder git clone would make for url

@@ -25,6 +25,7 @@ fdsync keeps repositories in \`~/.local/share/fdsync/git/repos/\` and gh's token
   \`\`\`
 - Outside taken-over folders \`fdsync git\` is plain git, so using it everywhere is safe. \`fdsync gh\` uses fdsync's account in any folder.
 - New repositories: \`fdsync git init [DIR]\`; clones: \`fdsync git clone URL [DIR]\`. Never plain \`git init\` / \`git clone\`, which would put a \`.git\` into the project.
+- A second working folder of the same project: not \`git worktree\` (its new folder gets a \`.git\`), but \`fdsync git clone PROJECT-FOLDER NEW-FOLDER\`: when the source is a taken-over project, fdsync clones from its repository, which becomes \`origin\`.
 - Which projects are taken over: \`fdsync repo list\`. Everything else: \`fdsync help git\`.
 - Other git tools (lazygit, tig, ...): run them with \`fdsync repo exec TOOL\`, which gives them the repository, the proxy config and the credentials. \`fdsync repo path\` (\`--work-tree\` for the project folder) only prints where the repository is; a \`--git-dir\` built from it gets neither the proxy config nor the credentials.
 - \`fdsync git\` (and the git that \`fdsync gh\` runs) has its own config, which plain \`git\` never reads:
@@ -96,6 +97,7 @@ fdsync 把仓库放在 \`~/.local/share/fdsync/git/repos/\`，把 gh 的 token �
   \`\`\`
 - 在没有被接管的目录里，\`fdsync git\` 就是普通的 git，所以统一使用不会出错。\`fdsync gh\` 在任何目录都用 fdsync 保存的账号。
 - 新建仓库用 \`fdsync git init [DIR]\`，克隆用 \`fdsync git clone URL [DIR]\`。不要用裸 \`git init\` 或 \`git clone\`，否则会在项目里生成 \`.git\`。
+- 需要同一项目的第二个工作目录时，不要用 \`git worktree\`（新目录里会生成 \`.git\`），用 \`fdsync git clone 项目目录 新目录\`：来源是被接管的项目时，fdsync 从它的仓库克隆，\`origin\` 指向那个仓库。
 - 想知道哪些项目被接管了：\`fdsync repo list\`。完整说明：\`fdsync help git\`。
 - 要用其他 git 工具（lazygit、tig 等）时，用 \`fdsync repo exec 工具名\`：它会带上仓库位置、代理配置和凭据。\`fdsync repo path\`（加 \`--work-tree\` 输出项目目录）只输出仓库位置，用它拼出来的 \`--git-dir\` 拿不到代理配置和凭据。
 - \`fdsync git\`（以及 \`fdsync gh\` 内部调用的 git）有自己的配置，直接运行的 \`git\` 读不到：
