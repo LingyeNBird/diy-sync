@@ -183,8 +183,12 @@ func TestNoteGroupsAndImages(t *testing.T) {
 		t.Fatalf("image read: %v", err)
 	}
 	n, err = s.notes.deleteImage(n.ID, n.Images[0].ID, nil, "")
-	if err != nil || n.Kind != protocol.NoteText {
+	if err != nil || n.Kind != protocol.NoteImages || len(n.Images) != 0 {
 		t.Fatalf("delete image: %+v %v", n, err)
+	}
+	// An empty image note takes text: it becomes a text note.
+	if n, err = s.notes.update(n.ID, noteChange{NoteUpdate: protocol.NoteUpdate{Text: ptr("x")}}, nil, ""); err != nil || n.Kind != protocol.NoteText {
+		t.Fatalf("text into empty image note: %+v %v", n, err)
 	}
 
 	// Everything survives a restart; deleting a group deletes its notes.

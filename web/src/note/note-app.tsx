@@ -1,20 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { tx } from '@/i18n'
 import {
+  Check,
   ChevronLeft,
   ChevronRight,
   Code,
   Crosshair,
-  Check,
   Ellipsis,
   EyeOff,
   FileText,
   Grid2x2,
+  Layers,
   Pin,
   Plus,
   Trash2,
   Type,
   X,
+  Image as ImageIcon,
 } from 'lucide-react'
 import { marked } from 'marked'
 import { useTranslation } from 'react-i18next'
@@ -25,6 +27,7 @@ import {
   defaultSans,
   editorId,
   type Note,
+  type NoteKind,
   noteApi,
   noteColors,
   noteImageURL,
@@ -234,9 +237,9 @@ export function NoteApp() {
   }
 
   // A new note on the desktop, next to this one (it takes the keyboard).
-  const newNote = async () => {
+  const newNote = async (kind: NoteKind) => {
     try {
-      await noteApi<Note>('POST', '/api/notes', { near: noteId })
+      await noteApi<Note>('POST', '/api/notes', { kind, near: noteId })
     } catch (e) {
       fail(e)
     }
@@ -293,7 +296,7 @@ export function NoteApp() {
             settings={settings}
             dark={dark}
             onPatch={patch}
-            onNew={() => void newNote()}
+            onNew={(kind) => void newNote(kind)}
             onDelete={() => void remove(note)}
             draggable
           />
@@ -431,7 +434,7 @@ function Header({
     id: string,
     body: Record<string, unknown>
   ) => Promise<Note | undefined>
-  onNew?: () => void
+  onNew?: (kind: NoteKind) => void
   onDelete: () => void
   draggable?: boolean
   child?: boolean
@@ -486,9 +489,34 @@ function Header({
       onMouseUp={() => (down.current = null)}
     >
       {onNew && (
-        <IconButton title={t('notes.newFromNote')} onClick={onNew}>
-          <Plus />
-        </IconButton>
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant='ghost'
+              size='icon'
+              title={t('notes.newFromNote')}
+              aria-label={t('notes.newFromNote')}
+              className={iconButtonClass}
+            >
+              <Plus />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            align='start'
+            className='w-44'
+            onCloseAutoFocus={(e) => e.preventDefault()}
+          >
+            <DropdownMenuItem onSelect={() => onNew('text')}>
+              <Type /> {t('notes.newText')}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => onNew('images')}>
+              <ImageIcon /> {t('notes.newImages')}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => onNew('group')}>
+              <Layers /> {t('notes.newGroupItem')}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       )}
       {renaming ? (
         <input
@@ -633,7 +661,7 @@ function Body({
   onAddImage: (id: string, file: Blob) => Promise<void>
 }) {
   if (note.kind === 'images')
-    return <ImagesBody note={note} onPatch={onPatch} />
+    return <ImagesBody note={note} onPatch={onPatch} onAddImage={onAddImage} />
   return (
     <TextBody
       note={note}
@@ -787,16 +815,19 @@ li:has(> input[type=checkbox]){list-style:none;margin-inline-start:-1.2em}
 function ImagesBody({
   note,
   onPatch,
+  onAddImage,
 }: {
   note: Note
   onPatch: (
     id: string,
     body: Record<string, unknown>
   ) => Promise<Note | undefined>
+  onAddImage: (id: string, file: Blob) => Promise<void>
 }) {
   const { t } = useTranslation()
   const imgs = note.images ?? []
   const [zoom, setZoom] = useState<number | null>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
   const one =
     imgs.length === 1 ? 0 : zoom !== null && zoom < imgs.length ? zoom : null
 
@@ -812,6 +843,38 @@ function ImagesBody({
       /* the window shows it on the next load */
     }
     void onPatch(note.id, {}) // refresh this note
+  }
+
+  // A new image note: paste, drop, or pick files.
+  if (imgs.length === 0) {
+    return (
+      <div className='flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-4 text-center'>
+        <ImageIcon className='size-8 opacity-30' />
+        <div className='text-sm opacity-60'>{t('notes.imagesEmpty')}</div>
+        <Button
+          size='sm'
+          variant='outline'
+          className='border-black/15 bg-transparent hover:bg-black/5 dark:border-white/20 dark:hover:bg-white/10'
+          onClick={() => fileInput.current?.click()}
+        >
+          {t('notes.chooseImages')}
+        </Button>
+        <input
+          ref={fileInput}
+          type='file'
+          accept='image/png,image/jpeg,image/gif'
+          multiple
+          hidden
+          onChange={(e) => {
+            const files = Array.from(e.target.files ?? [])
+            e.target.value = ''
+            void (async () => {
+              for (const f of files) await onAddImage(note.id, f)
+            })()
+          }}
+        />
+      </div>
+    )
   }
 
   if (one !== null) {

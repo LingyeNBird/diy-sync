@@ -208,7 +208,7 @@ func (s *Server) apiNoteCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Kind == protocol.NoteGroup && req.Parent == "" {
 		// A new group starts with one empty note to write in.
-		g, err := s.notes.create("windows", req, nil, set, nil, r.Header.Get(editorHeader))
+		g, err := s.notes.createAt("windows", req, nil, set, nil, r.Header.Get(editorHeader), at)
 		if err != nil {
 			noteErr(w, err)
 			return

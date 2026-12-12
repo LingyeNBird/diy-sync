@@ -840,6 +840,11 @@ const en = {
     },
   },
   notes: {
+    newText: 'Text note',
+    newImages: 'Image note',
+    newGroupItem: 'Group',
+    imagesEmpty: 'Paste (Ctrl+V) or drop images here',
+    chooseImages: 'Choose images…',
     deleteConfirm: 'Delete this note for good?',
     deleteGroupConfirm_one: 'Delete this group and its {{count}} note for good?',
     deleteGroupConfirm_other: 'Delete this group and its {{count}} notes for good?',

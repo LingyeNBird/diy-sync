@@ -835,6 +835,11 @@ const zhCN: Messages = {
     },
   },
   notes: {
+    newText: '文本便签',
+    newImages: '图片便签',
+    newGroupItem: '便签组',
+    imagesEmpty: '粘贴（Ctrl+V）或拖入图片',
+    chooseImages: '选择图片…',
     deleteConfirm: '永久删除这个便签？',
     deleteGroupConfirm_one: '永久删除这个便签组及其中的 {{count}} 个便签？',
     deleteGroupConfirm_other: '永久删除这个便签组及其中的 {{count}} 个便签？',

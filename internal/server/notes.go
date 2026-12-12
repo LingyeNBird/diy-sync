@@ -697,8 +697,8 @@ func (n *noteStore) addImages(id string, imgs []notePNG, check noteCheck, editor
 	return r.clone(), nil
 }
 
-// deleteImage removes one image; without images left the note becomes an
-// empty text note.
+// deleteImage removes one image (an image note may be empty: it waits for
+// images to be pasted or picked).
 func (n *noteStore) deleteImage(id, img string, check noteCheck, editor string) (noteRec, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -717,9 +717,6 @@ func (n *noteStore) deleteImage(id, img string, check noteCheck, editor string) 
 	}
 	n.dropImagesLocked(r.Images[i : i+1])
 	r.Images = slices.Delete(r.Images, i, i+1)
-	if len(r.Images) == 0 {
-		r.Kind, r.View, r.Images = protocol.NoteText, protocol.NoteViewPlain, nil
-	}
 	r.touch()
 	n.saveLocked()
 	n.notifyLocked(editor, r.ID)
