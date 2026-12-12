@@ -806,10 +806,13 @@ function Rendered({
         : text
     const fg = dark ? '#ececec' : '#1d1d1d'
     const line = dark ? 'rgba(255,255,255,.15)' : 'rgba(0,0,0,.12)'
+    // The panel's scrollbar (styles/index.css: thin, the theme's --border),
+    // which doesn't reach into the iframe's own document.
     const sans = settings?.fontFamily || defaultSans
     const mono = settings?.monoFamily || defaultMono
     return `<!doctype html><html><head><meta charset="utf-8"><base target="_blank"><style>
 :root{color-scheme:${dark ? 'dark' : 'light'}}
+*{scrollbar-width:thin;scrollbar-color:${dark ? 'oklch(1 0 0 / 10%)' : 'oklch(0.929 0.013 255.508)'} transparent}
 html,body{margin:0;background:${bg};color:${fg}}
 body{padding:4px 12px 10px;font-family:${sans};font-size:${settings?.fontSize ?? 14}px;line-height:${settings?.lineHeight ?? 1.5};overflow-wrap:anywhere}
 h1,h2,h3,h4{line-height:1.25;margin:.6em 0 .35em}h1{font-size:1.4em}h2{font-size:1.2em}h3{font-size:1.05em}
