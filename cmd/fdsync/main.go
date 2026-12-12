@@ -71,7 +71,7 @@ Usage:
                                           take projects over, drop or attach a repository ("fdsync help git")
   fdsync status                           show the connection and bindings
   fdsync upgrade [--check]                check for and install the newest release (restarts daemon)
-  fdsync help   [clip|note|git|gh|repo]        show usage help ("fdsync help clip" / "fdsync help git": guides incl. for AI)
+  fdsync help   [clip|note|git|gh|repo]   show usage help ("fdsync help clip" / "note" / "git": guides incl. for AI)
   fdsync install-service                  write a systemd user unit for the daemon
   fdsync version                          print the version
 
