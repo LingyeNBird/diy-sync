@@ -456,6 +456,10 @@ type Note struct {
 	Preview    string    `json:"preview,omitempty"` // lists: the start of the text
 	// Writable: this client may change the note (own or assigned); set in client responses.
 	Writable bool `json:"writable,omitempty"`
+	// Open: the note's window is shown on the desktop (a note in a group:
+	// its group's window); set in client responses. Nil from servers
+	// before 2.0.4, which don't say.
+	Open *bool `json:"open,omitempty"`
 	// Items are a group's notes with their content (GET /notes/{id} of a group).
 	Items []Note `json:"items,omitempty"`
 }

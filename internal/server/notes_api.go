@@ -451,6 +451,11 @@ func (a clientAccess) del(r, parent *noteRec) error {
 func (s *Server) clientNote(r noteRec, parent *noteRec, a clientAccess) protocol.Note {
 	n := r.Note
 	n.Writable = a.writable(&r, parent)
+	open := r.Open // noteRec.Open, the window; a note in a group shows in its group's
+	if parent != nil {
+		open = parent.Open
+	}
+	n.Open = &open
 	if dev, ok := strings.CutPrefix(r.Origin, "wsl:"); ok {
 		n.OriginName = s.reg.name(dev)
 	}

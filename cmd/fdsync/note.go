@@ -20,10 +20,12 @@ import (
 const noteHelpText = `fdsync note — sticky notes on the Windows desktop
 
 USAGE
-  fdsync note list   [--json]                     list notes and groups (titles and a preview, no content)
+  fdsync note list   [--json] [--open]            list notes and groups (titles and a preview, no content;
+                                                  --open: only the notes shown on the desktop)
   fdsync note get    [--json] [--out DIR] ID...   read notes; a group comes with all its notes;
                                                   images are saved to DIR (default /tmp/fdsync-note,
                                                   emptied of earlier images first unless --keep)
+  fdsync note get    [--json] --open              read every note shown on the desktop
   fdsync note new    [flags] [TEXT... | -]        create a text note on the desktop (TEXT, or stdin)
   fdsync note new    --image FILE [--image FILE]  create an image note (one or more images, no text)
   fdsync note write  [flags] ID [TEXT... | -]     replace a note's text (--append: add at the end)
@@ -40,12 +42,14 @@ FLAGS
   --append           add the text at the end instead of replacing it (write)
   --rev N            fail if the note changed since revision N (write)
   --keep             keep earlier images in the default image folder (get)
+  --open             only the notes shown on the desktop, not the ones closed there (list, get)
   --json             print JSON
   --data-dir DIR     fdsync state directory (reuses daemon.sock if the daemon is running)
   --credentials FILE credentials file saved by fdsync connect
 
 WHAT A CLIENT MAY DO
-  • Read every note the user didn't make private (eye button on the note).
+  • Read every note the user didn't make private (eye button on the note),
+    shown on the desktop ("open") or closed there (closing only hides it).
   • Create notes (they pop up on the Windows desktop, pinned on top by default).
   • Change and delete the notes it created; change (not delete) notes the user
     assigned to clients (the "assign" button on the note), and the notes in an
@@ -55,8 +59,13 @@ WHAT A CLIENT MAY DO
 GUIDE FOR AI ASSISTANTS
   1. Read notes only when the user asks for it, like the clipboard: "look at my
      note", "read the sticky note about X", "what's in my notes".
-       fdsync note list --json          find the note (titles, previews, groups)
-       fdsync note get --json ID        read it; for images, read every files[].path
+       fdsync note get --open --json    "my notes" / "the notes on my desktop":
+                                        the notes shown there, all at once
+       fdsync note list --json          find a note (titles, previews, groups,
+                                        open: shown on the desktop or closed)
+       fdsync note get --json ID...     read them; for images, read every files[].path
+     Read closed notes only when the user means them (by name, or "all my
+     notes, also the closed ones").
   2. To show the user something on their desktop (a summary, a checklist, a
      command to copy), create a note; use Markdown for structure:
        printf '%s' "$text" | fdsync note new --md --title "Build steps" -
@@ -115,6 +124,7 @@ func note(args []string) {
 	defaultOut := filepath.Join(os.TempDir(), "fdsync-note")
 	out := fs.String("out", defaultOut, "folder for downloaded images (get)")
 	keep := fs.Bool("keep", false, "keep earlier images in the default image folder (get)")
+	onlyOpen := fs.Bool("open", false, "only the notes shown on the desktop (list, get)")
 	title := fs.String("title", "", "title")
 	md := fs.Bool("md", false, "show the text as Markdown")
 	html := fs.Bool("html", false, "show the text as HTML")
@@ -156,14 +166,43 @@ func note(args []string) {
 		if err != nil {
 			fatal(err)
 		}
+		if *onlyOpen {
+			l.Notes = openNotes(l.Notes)
+		}
 		if *asJSON {
 			printJSON(l)
 			return
 		}
+		if *onlyOpen && len(l.Notes) == 0 {
+			fmt.Println("No sticky notes are shown on the desktop.")
+			return
+		}
 		printNoteList(l)
 	case "get":
+		if *onlyOpen {
+			if len(pos) > 0 {
+				fatal(errors.New("give note IDs or --open, not both"))
+			}
+			l, err := client.ListNotes(ctx, src)
+			if err != nil {
+				fatal(err)
+			}
+			for _, n := range openNotes(l.Notes) {
+				if n.Parent == "" { // a group brings its notes
+					pos = append(pos, n.ID)
+				}
+			}
+			if len(pos) == 0 {
+				if *asJSON {
+					fmt.Println("[]")
+				} else {
+					fmt.Println("No sticky notes are shown on the desktop.")
+				}
+				return
+			}
+		}
 		if len(pos) == 0 {
-			fatal(errors.New("which note? fdsync note get ID (ids: fdsync note list)"))
+			fatal(errors.New("which note? fdsync note get ID (ids: fdsync note list), or --open for the notes on the desktop"))
 		}
 		var got []protocol.Note
 		for _, id := range pos {
@@ -358,6 +397,21 @@ type noteFileOut struct {
 	Height int    `json:"height"`
 }
 
+// openNotes keeps the notes shown on the desktop (a note in a group: its
+// group's window).
+func openNotes(all []protocol.Note) []protocol.Note {
+	var out []protocol.Note
+	for _, n := range all {
+		if n.Open == nil {
+			fatal(errors.New("the server doesn't say which notes are open (it needs fdsync-server 2.0.4 or later)"))
+		}
+		if *n.Open {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
 // noteHasImages: the note, or a note in the group, has images.
 func noteHasImages(n protocol.Note) bool {
 	return len(n.Images) > 0 || slices.ContainsFunc(n.Items, noteHasImages)
@@ -427,7 +481,14 @@ func printNoteList(l *protocol.NoteList) {
 		if n.Writable {
 			flags += ", writable"
 		}
-		fmt.Printf("%s%-6s %-28s %s  %s\n", indent, n.ID, "["+flags+"]", n.Updated.Local().Format("2006-01-02 15:04"), noteLabel(n))
+		if n.Open != nil && n.Parent == "" { // a note in a group: as its group
+			if *n.Open {
+				flags += ", open"
+			} else {
+				flags += ", closed"
+			}
+		}
+		fmt.Printf("%s%-6s %-36s %s  %s\n", indent, n.ID, "["+flags+"]", n.Updated.Local().Format("2006-01-02 15:04"), noteLabel(n))
 	}
 	for _, n := range l.Notes {
 		if n.Parent != "" {

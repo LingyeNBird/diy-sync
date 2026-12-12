@@ -50,8 +50,10 @@ The windows are WebView2 (Microsoft Edge WebView2 Runtime, part of Windows
 WebView2 profile in `webview2/` in the data directory.
 
 ```sh
-fdsync note list                         # notes and groups (no content)
-fdsync note get ID                       # read one (a group: all its notes; images saved to /tmp/fdsync-note)
+fdsync note list [--open]                # notes and groups (no content); --open: only those shown on the desktop
+fdsync note get ID...                    # read them (a group: all its notes); images go to /tmp/fdsync-note,
+                                         # emptied of earlier images first unless --keep
+fdsync note get --open                   # every note shown on the desktop, not the ones closed there
 printf '%s' "$text" | fdsync note new --md --title "Steps" -
 fdsync note new --image a.png --image b.png
 fdsync note write --append ID "done"     # own notes and notes the user assigned

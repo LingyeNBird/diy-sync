@@ -289,3 +289,40 @@ func TestNoteBatch(t *testing.T) {
 		t.Fatal("unknown action taken")
 	}
 }
+
+func TestNoteClientOpen(t *testing.T) {
+	s, hs := newNoteServer(t)
+	set := s.NoteSettings()
+	g, _ := s.notes.create("windows", protocol.NoteCreate{Kind: protocol.NoteGroup}, nil, set, nil, "")
+	child, _ := s.notes.create("windows", protocol.NoteCreate{Parent: g.ID, Text: "in the group"}, nil, set, nil, "")
+	shut, _ := s.notes.create("windows", protocol.NoteCreate{Text: "closed"}, nil, set, nil, "")
+	_, _ = s.notes.update(shut.ID, noteChange{Open: ptr(false)}, nil, "")
+
+	code, b := call(t, hs, "c-a", "GET", "/notes", nil)
+	var l protocol.NoteList
+	_ = json.Unmarshal(b, &l)
+	if code != 200 {
+		t.Fatalf("list: %d %s", code, b)
+	}
+	open := map[string]*bool{}
+	for _, n := range l.Notes {
+		open[n.ID] = n.Open
+	}
+	if p := open[g.ID]; p == nil || !*p {
+		t.Fatalf("group open: %v", p)
+	}
+	if p := open[child.ID]; p == nil || !*p {
+		t.Fatalf("a note in an open group is open: %v", p)
+	}
+	if p := open[shut.ID]; p == nil || *p {
+		t.Fatalf("closed note: %v", p)
+	}
+	// A note in a closed group is closed too, also read on its own.
+	_, _ = s.notes.update(g.ID, noteChange{Open: ptr(false)}, nil, "")
+	_, b = call(t, hs, "c-a", "GET", "/notes/"+child.ID, nil)
+	var n protocol.Note
+	_ = json.Unmarshal(b, &n)
+	if n.Open == nil || *n.Open {
+		t.Fatalf("note in a closed group: %s", b)
+	}
+}
