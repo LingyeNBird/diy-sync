@@ -5,13 +5,14 @@ import {
   ChevronRight,
   Code,
   Crosshair,
-  Eye,
+  Check,
+  Ellipsis,
   EyeOff,
   FileText,
   Grid2x2,
   Pin,
-  PinOff,
   Plus,
+  Trash2,
   Type,
   X,
 } from 'lucide-react'
@@ -36,6 +37,14 @@ import {
 } from '@/lib/notes'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { host, inWindow } from './host'
 
 type Loaded = { note: Note; items: Note[] }
@@ -224,6 +233,31 @@ export function NoteApp() {
     localStorage.setItem(`fdsync-note-tab-${noteId}`, id)
   }
 
+  // A new note on the desktop, next to this one (it takes the keyboard).
+  const newNote = async () => {
+    try {
+      await noteApi<Note>('POST', '/api/notes', { near: noteId })
+    } catch (e) {
+      fail(e)
+    }
+  }
+
+  // Delete for good, after asking (a group goes with its notes). The
+  // window of a deleted note closes; a group shows its other notes.
+  const remove = async (n: Note) => {
+    const ask =
+      n.kind === 'group'
+        ? t('notes.deleteGroupConfirm', { count: n.children?.length ?? 0 })
+        : t('notes.deleteConfirm')
+    if (!window.confirm(ask)) return
+    try {
+      await noteApi('DELETE', notePath(n.id))
+      if (n.id !== noteId) await load()
+    } catch (e) {
+      fail(e)
+    }
+  }
+
   const addToGroup = async () => {
     if (!note) return
     try {
@@ -254,7 +288,15 @@ export function NoteApp() {
       {inWindow && <ResizeEdges />}
       {note ? (
         <>
-          <Header note={note} onPatch={patch} draggable />
+          <Header
+            note={note}
+            settings={settings}
+            dark={dark}
+            onPatch={patch}
+            onNew={() => void newNote()}
+            onDelete={() => void remove(note)}
+            draggable
+          />
           {note.kind === 'group' && (
             <div className='flex shrink-0 items-end gap-0.5 overflow-x-auto border-b border-black/10 px-1 text-xs dark:border-white/10'>
               {items.map((i) => (
@@ -283,7 +325,14 @@ export function NoteApp() {
             </div>
           )}
           {note.kind === 'group' && current && (
-            <Header note={current} onPatch={patch} child />
+            <Header
+              note={current}
+              settings={settings}
+              dark={dark}
+              onPatch={patch}
+              onDelete={() => void remove(current)}
+              child
+            />
           )}
           {current ? (
             <Body
@@ -346,7 +395,7 @@ function IconButton({
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        'size-6 shrink-0 rounded text-current opacity-60 hover:bg-black/8 hover:opacity-100 dark:hover:bg-white/10 [&_svg]:size-3.5',
+        iconButtonClass,
         on && 'bg-black/10 opacity-100 dark:bg-white/15',
         disabled && 'opacity-25'
       )}
@@ -356,21 +405,34 @@ function IconButton({
   )
 }
 
+const iconButtonClass =
+  'size-6 shrink-0 rounded text-current opacity-60 hover:bg-black/8 hover:opacity-100 dark:hover:bg-white/10 [&_svg]:size-3.5'
+
 /**
- * The title bar: title (double-click to rename) and the buttons. A note in a
- * group has its own row, with pin and close disabled: the group owns the window.
+ * The title bar: + (a new note), the title (double-click to rename), and the
+ * buttons; colour, keep on top and hide from clients are in the ⋯ menu. A
+ * note in a group has its own row, without + and colours, with keep on top
+ * and close disabled: the group owns the window.
  */
 function Header({
   note,
+  settings,
+  dark,
   onPatch,
+  onNew,
+  onDelete,
   draggable,
   child,
 }: {
   note: Note
+  settings?: NoteSettings
+  dark: boolean
   onPatch: (
     id: string,
     body: Record<string, unknown>
   ) => Promise<Note | undefined>
+  onNew?: () => void
+  onDelete: () => void
   draggable?: boolean
   child?: boolean
 }) {
@@ -404,23 +466,37 @@ function Header({
   const ViewIcon = viewIcons[view]
   const nextView = noteViews[(noteViews.indexOf(view) + 1) % noteViews.length]
   const managed = t('notes.managedByGroup')
+  const titleSize = (settings?.titleFontSize ?? 15) - (child ? 1 : 0)
+  const titleStyle: React.CSSProperties = {
+    fontFamily:
+      settings?.titleFontFamily || settings?.fontFamily || defaultSans,
+    fontSize: titleSize,
+    lineHeight: 1.3,
+  }
+  const color = note.color ?? settings?.color ?? 'yellow'
 
   return (
     <div
       className={cn(
-        'flex h-8 shrink-0 items-center gap-0.5 ps-2 pe-1 select-none',
-        child && 'h-7 bg-black/4 dark:bg-white/5'
+        'flex shrink-0 items-center gap-0.5 py-1 ps-1 pe-1 select-none',
+        child && 'bg-black/4 ps-2 dark:bg-white/5'
       )}
       onMouseDown={onMouseDown}
       onMouseMove={onMouseMove}
       onMouseUp={() => (down.current = null)}
     >
+      {onNew && (
+        <IconButton title={t('notes.newFromNote')} onClick={onNew}>
+          <Plus />
+        </IconButton>
+      )}
       {renaming ? (
         <input
           autoFocus
           defaultValue={note.title ?? ''}
           placeholder={t('notes.titlePlaceholder')}
-          className='h-6 min-w-0 flex-1 rounded bg-black/5 px-1 text-xs outline-none dark:bg-white/10'
+          className='min-w-0 flex-1 rounded bg-black/5 px-1 font-semibold outline-none dark:bg-white/10'
+          style={titleStyle}
           onBlur={(e) => {
             setRenaming(false)
             if (e.target.value !== (note.title ?? ''))
@@ -437,9 +513,10 @@ function Header({
       ) : (
         <span
           className={cn(
-            'min-w-0 flex-1 truncate text-xs font-medium',
-            !note.title && 'opacity-50'
+            'min-w-0 flex-1 truncate px-1 font-semibold',
+            !note.title && 'font-normal opacity-40'
           )}
+          style={titleStyle}
           title={t('notes.renameHint')}
           onDoubleClick={() => setRenaming(true)}
         >
@@ -464,27 +541,66 @@ function Header({
       >
         <Crosshair />
       </IconButton>
-      <IconButton
-        title={note.private ? t('notes.privateOn') : t('notes.privateOff')}
-        on={note.private}
-        onClick={() => void onPatch(note.id, { private: !note.private })}
-      >
-        {note.private ? <EyeOff /> : <Eye />}
-      </IconButton>
-      <IconButton
-        title={
-          child ? managed : note.topmost ? t('notes.unpin') : t('notes.pin')
-        }
-        on={!child && note.topmost}
-        disabled={child}
-        onClick={() => void onPatch(note.id, { topmost: !note.topmost })}
-      >
-        {child || note.topmost ? (
-          <Pin className={cn(!child && 'fill-current')} />
-        ) : (
-          <PinOff />
-        )}
-      </IconButton>
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant='ghost'
+            size='icon'
+            title={t('notes.more')}
+            aria-label={t('notes.more')}
+            className={iconButtonClass}
+          >
+            <Ellipsis />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align='end'
+          className='w-56 overflow-hidden p-0'
+          onCloseAutoFocus={(e) => e.preventDefault()}
+        >
+          {!child && (
+            <div
+              className='flex'
+              role='radiogroup'
+              aria-label={t('notes.color')}
+            >
+              {Object.entries(noteColors).map(([name, c]) => (
+                <button
+                  key={name}
+                  type='button'
+                  role='radio'
+                  aria-checked={color === name}
+                  title={tx(`notes.colors.${name}`)}
+                  onClick={() => void onPatch(note.id, { color: name })}
+                  className='flex h-9 flex-1 items-center justify-center text-black/70 hover:brightness-95 dark:text-white/80 dark:hover:brightness-125'
+                  style={{ background: dark ? c.dark : c.light }}
+                >
+                  {color === name && <Check className='size-4' />}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className='p-1'>
+            <DropdownMenuCheckboxItem
+              checked={!child && !!note.topmost}
+              disabled={child}
+              onCheckedChange={(v) => void onPatch(note.id, { topmost: v })}
+            >
+              <Pin /> {child ? managed : t('notes.keepOnTop')}
+            </DropdownMenuCheckboxItem>
+            <DropdownMenuCheckboxItem
+              checked={!!note.private}
+              onCheckedChange={(v) => void onPatch(note.id, { private: v })}
+            >
+              <EyeOff /> {t('notes.hideFromClients')}
+            </DropdownMenuCheckboxItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant='destructive' onSelect={onDelete}>
+              <Trash2 /> {t('notes.delete')}
+            </DropdownMenuItem>
+          </div>
+        </DropdownMenuContent>
+      </DropdownMenu>
       <IconButton
         title={child ? managed : t('notes.close')}
         disabled={child}

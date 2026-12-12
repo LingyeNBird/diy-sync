@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"fdsync/internal/notes"
 	"fdsync/internal/protocol"
 )
 
@@ -214,5 +215,18 @@ func TestNoteSettingsClean(t *testing.T) {
 	set.Color = "neon"
 	if _, err := set.config(); err == nil {
 		t.Fatal("unknown color accepted")
+	}
+}
+
+func TestNoteNear(t *testing.T) {
+	s, _ := newNoteServer(t)
+	src, _ := s.notes.create("windows", protocol.NoteCreate{}, nil, s.NoteSettings(), nil, "")
+	s.notes.setBounds(src.ID, notes.Bounds{X: 100, Y: 50, W: 300, H: 280})
+	w := httptest.NewRecorder()
+	s.apiNoteCreate(w, httptest.NewRequest("POST", "/api/notes", strings.NewReader(`{"near":"`+src.ID+`"}`)))
+	var got noteRec
+	_ = json.Unmarshal(w.Body.Bytes(), &got)
+	if w.Code != 200 || got.Bounds != (notes.Bounds{X: 412, Y: 50, W: 300, H: 280}) {
+		t.Fatalf("%d %+v", w.Code, got.Bounds)
 	}
 }

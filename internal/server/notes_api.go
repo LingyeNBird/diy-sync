@@ -190,11 +190,22 @@ func (s *Server) apiNote(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) apiNoteCreate(w http.ResponseWriter, r *http.Request) {
-	var req protocol.NoteCreate
-	if !decode(w, r, &req) {
+	var body struct {
+		protocol.NoteCreate
+		// Near: the window this note was made from (its + button): the new
+		// one goes beside it, at its size (the host keeps it on the screen).
+		Near string `json:"near,omitempty"`
+	}
+	if !decode(w, r, &body) {
 		return
 	}
+	req := body.NoteCreate
 	set := s.NoteSettings()
+	var at notes.Bounds
+	if src, ok := s.notes.get(body.Near); ok && src.Parent == "" && src.Bounds.W > 0 {
+		b := src.Bounds
+		at = notes.Bounds{X: b.X + b.W + 12, Y: b.Y, W: b.W, H: b.H}
+	}
 	if req.Kind == protocol.NoteGroup && req.Parent == "" {
 		// A new group starts with one empty note to write in.
 		g, err := s.notes.create("windows", req, nil, set, nil, r.Header.Get(editorHeader))
@@ -207,7 +218,7 @@ func (s *Server) apiNoteCreate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, s.panelNote(g))
 		return
 	}
-	rec, err := s.notes.create("windows", req, nil, set, nil, r.Header.Get(editorHeader))
+	rec, err := s.notes.createAt("windows", req, nil, set, nil, r.Header.Get(editorHeader), at)
 	if err != nil {
 		noteErr(w, err)
 		return

@@ -40,6 +40,8 @@ export type Note = {
 export type NoteSettings = {
   fontFamily: string
   monoFamily: string
+  titleFontFamily: string // "" = fontFamily
+  titleFontSize: number
   fontSize: number
   lineHeight: number
   theme: 'system' | 'light' | 'dark'

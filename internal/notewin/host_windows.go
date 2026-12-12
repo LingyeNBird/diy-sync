@@ -476,14 +476,41 @@ func (h *host) open(win notes.Window) {
 	}
 }
 
-// place returns where a window goes: where it was, if that is still on a
-// screen; else (placed = false) at the mouse pointer, at the default size.
+// workArea is a monitor's screen without the taskbar.
+func workArea(mon uintptr) rect {
+	mi := monitorInfo{}
+	mi.Size = uint32(unsafe.Sizeof(mi))
+	procGetMonitorInfoW.Call(mon, uintptr(unsafe.Pointer(&mi)))
+	return mi.Work
+}
+
+// place returns where a window goes (placed = false: somewhere else than
+// win.Bounds, to be saved): where it was, kept inside the screen; if it is
+// on no screen or has no place yet, at the mouse pointer, at the default size.
 func (h *host) place(win notes.Window) (b notes.Bounds, placed bool) {
 	if b = win.Bounds; b.W > 0 && b.H > 0 {
 		r := rect{int32(b.X), int32(b.Y), int32(b.X + b.W), int32(b.Y + b.H)}
-		if mon, _, _ := procMonitorFromRect.Call(uintptr(unsafe.Pointer(&r)), monitorDefaultToNull); mon != 0 {
-			return b, true
+		mon, _, _ := procMonitorFromRect.Call(uintptr(unsafe.Pointer(&r)), monitorDefaultToNearest)
+		work := workArea(mon)
+		if work.Right > work.Left && b.X+b.W > int(work.Right) {
+			// A note made with another's + goes to its right (internal/server,
+			// apiNoteCreate); no room there: to its left.
+			for _, o := range h.wins {
+				if or, ok := o.windowRect(); ok && int(or.Right)+12 == b.X && int(or.Top) == b.Y {
+					b.X = int(or.Left) - 12 - b.W
+				}
+			}
 		}
+		r = rect{int32(b.X), int32(b.Y), int32(b.X + b.W), int32(b.Y + b.H)}
+		if mon, _, _ = procMonitorFromRect.Call(uintptr(unsafe.Pointer(&r)), monitorDefaultToNull); mon != 0 {
+			if work = workArea(mon); work.Right > work.Left {
+				b.W, b.H = min(b.W, int(work.Right-work.Left)), min(b.H, int(work.Bottom-work.Top))
+				b.X = max(int(work.Left), min(b.X, int(work.Right)-b.W))
+				b.Y = max(int(work.Top), min(b.Y, int(work.Bottom)-b.H))
+			}
+			return b, b == win.Bounds
+		}
+		b = notes.Bounds{}
 	}
 	var pt point
 	procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
@@ -496,9 +523,6 @@ func (h *host) place(win notes.Window) (b notes.Bounds, placed bool) {
 			dpi = dx
 		}
 	}
-	mi := monitorInfo{}
-	mi.Size = uint32(unsafe.Sizeof(mi))
-	procGetMonitorInfoW.Call(mon, uintptr(unsafe.Pointer(&mi)))
 	dw, dh := h.b.NoteDefaultSize()
 	b.W, b.H = dw*int(dpi)/96, dh*int(dpi)/96
 	b.X, b.Y = int(pt.X)-b.W/2, int(pt.Y)-b.H/2
@@ -516,8 +540,7 @@ func (h *host) place(win notes.Window) (b notes.Bounds, placed bool) {
 		b.X += step
 		b.Y += step
 	}
-	work := mi.Work
-	if work.Right > work.Left {
+	if work := workArea(mon); work.Right > work.Left {
 		b.X = max(int(work.Left), min(b.X, int(work.Right)-b.W))
 		b.Y = max(int(work.Top), min(b.Y, int(work.Bottom)-b.H))
 	}

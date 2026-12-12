@@ -55,6 +55,8 @@ var noteColors = map[string][2]string{
 type NotesConfig struct {
 	FontFamily    string  `json:"fontFamily,omitempty"`
 	MonoFamily    string  `json:"monoFamily,omitempty"`
+	TitleFamily   string  `json:"titleFontFamily,omitempty"` // "" = the text's font
+	TitleSize     int     `json:"titleFontSize,omitempty"`
 	FontSize      int     `json:"fontSize,omitempty"`
 	LineHeight    float64 `json:"lineHeight,omitempty"`
 	Theme         string  `json:"theme,omitempty"` // system | light | dark
@@ -71,6 +73,8 @@ type NotesConfig struct {
 type NoteSettings struct {
 	FontFamily  string  `json:"fontFamily"`
 	MonoFamily  string  `json:"monoFamily"`
+	TitleFamily string  `json:"titleFontFamily"`
+	TitleSize   int     `json:"titleFontSize"`
 	FontSize    int     `json:"fontSize"`
 	LineHeight  float64 `json:"lineHeight"`
 	Theme       string  `json:"theme"`
@@ -85,12 +89,16 @@ type NoteSettings struct {
 
 func (c NotesConfig) settings() NoteSettings {
 	s := NoteSettings{
-		FontFamily: c.FontFamily, MonoFamily: c.MonoFamily, FontSize: c.FontSize, LineHeight: c.LineHeight,
+		FontFamily: c.FontFamily, MonoFamily: c.MonoFamily, TitleFamily: c.TitleFamily, TitleSize: c.TitleSize,
+		FontSize: c.FontSize, LineHeight: c.LineHeight,
 		Theme: c.Theme, Color: c.Color, View: c.View, Width: c.Width, Height: c.Height,
 		Topmost: !c.NotOnTop, ClientRead: !c.NoClientRead, ClientWrite: !c.NoClientWrite,
 	}
 	if s.FontSize == 0 {
 		s.FontSize = 14
+	}
+	if s.TitleSize == 0 {
+		s.TitleSize = 15
 	}
 	if s.LineHeight == 0 {
 		s.LineHeight = 1.5
@@ -144,6 +152,7 @@ func (s NoteSettings) config() (NotesConfig, error) {
 	}
 	c := NotesConfig{
 		FontFamily: cleanFont(s.FontFamily), MonoFamily: cleanFont(s.MonoFamily),
+		TitleFamily: cleanFont(s.TitleFamily), TitleSize: clampInt(s.TitleSize, 10, 32),
 		FontSize: clampInt(s.FontSize, 10, 32), Theme: s.Theme, Color: s.Color, View: s.View,
 		Width: clampInt(s.Width, 160, 1600), Height: clampInt(s.Height, 120, 1600),
 		LineHeight: min(max(s.LineHeight, 1), 2.5),
@@ -426,6 +435,11 @@ func trimTitle(s string) string {
 
 // create makes a note. check (clients) vets the group it goes into.
 func (n *noteStore) create(origin string, c protocol.NoteCreate, imgs []notePNG, set NoteSettings, check noteCheck, editor string) (noteRec, error) {
+	return n.createAt(origin, c, imgs, set, check, editor, notes.Bounds{})
+}
+
+// createAt is create with the new window's place (zero: the host picks one).
+func (n *noteStore) createAt(origin string, c protocol.NoteCreate, imgs []notePNG, set NoteSettings, check noteCheck, editor string, at notes.Bounds) (noteRec, error) {
 	kind := c.Kind
 	if kind == "" {
 		kind = protocol.NoteText
@@ -487,6 +501,9 @@ func (n *noteStore) create(origin string, c protocol.NoteCreate, imgs []notePNG,
 	now := time.Now().UTC()
 	r := &noteRec{Note: protocol.Note{ID: n.nextID("n"), Kind: kind, Title: trimTitle(c.Title), View: view, Text: c.Text,
 		Parent: c.Parent, Origin: origin, Created: now}, Open: true, Topmost: set.Topmost, Color: set.Color}
+	if c.Parent == "" {
+		r.Bounds = at
+	}
 	for _, im := range imgs {
 		ni, err := n.storeImageLocked(im)
 		if err != nil {

@@ -460,6 +460,27 @@ function SettingsCard({
               )}
             </div>
           </div>
+          <div className='space-y-1.5'>
+            <Label htmlFor='note-title-font'>{t('notes.titleFont')}</Label>
+            <Input
+              id='note-title-font'
+              list='note-fonts'
+              value={s.titleFontFamily}
+              placeholder={t('notes.titleFontSame')}
+              onChange={(e) => set('titleFontFamily', e.target.value)}
+            />
+          </div>
+          <div className='space-y-1.5'>
+            <Label htmlFor='note-title-size'>{t('notes.titleFontSize')}</Label>
+            <Input
+              id='note-title-size'
+              type='number'
+              min={10}
+              max={32}
+              value={s.titleFontSize}
+              onChange={(e) => set('titleFontSize', Number(e.target.value))}
+            />
+          </div>
           <div className='space-y-1.5 sm:col-span-2'>
             <Label htmlFor='note-mono'>{t('notes.monoFont')}</Label>
             <Input
@@ -603,7 +624,14 @@ function SettingsCard({
               lineHeight: s.lineHeight,
             }}
           >
-            <div className='px-2 py-1.5 text-xs font-medium opacity-70'>
+            <div
+              className='px-2 py-1.5 font-semibold'
+              style={{
+                fontFamily: s.titleFontFamily || s.fontFamily || defaultSans,
+                fontSize: s.titleFontSize,
+                lineHeight: 1.3,
+              }}
+            >
               {t('notes.previewTitle')}
             </div>
             <div className='px-3 pb-3 whitespace-pre-wrap'>

@@ -37,12 +37,13 @@ borderless window, pinned on top unless you unpin it. A text note is edited
 right in it as plain text, or shown rendered as Markdown or HTML (the HTML
 runs in a sandbox without scripts). An image note holds one or more images
 (paste or drop them; the clipboard page's preview has "Add to sticky notes"),
-and a group holds several notes as tabs in one window. Every note has, top
-right: assign (clients may write it), the eye (hide it from clients), pin
-and close. Closing only hides a note; the panel's Sticky notes page (the
-tray's "Sticky note settings") shows them all, shows or hides them all,
-deletes them for good, and sets fonts, colours, defaults and what clients
-may do. Notes live in `notes/` in the data directory.
+and a group holds several notes as tabs in one window. Every note has a +
+(a new note beside it) top left and, top right, assign (clients may write
+it), ⋯ (colour, keep on top, hide from clients, delete) and close. Closing
+only hides a note; the panel's Sticky notes page (the tray's "Sticky note
+settings") shows them all, shows or hides them all, deletes them for good,
+and sets fonts (text, title, code), colours, defaults and what clients may
+do. Notes live in `notes/` in the data directory.
 
 The windows are WebView2 (Microsoft Edge WebView2 Runtime, part of Windows
 11 and current Windows 10) showing the panel's `note.html`; all share one

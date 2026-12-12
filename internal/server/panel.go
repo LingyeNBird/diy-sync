@@ -170,7 +170,7 @@ func (s *Server) PanelHandler() http.Handler {
 	mux.HandleFunc("PUT /api/notes/open", authed(s.apiNotesOpen))
 	mux.HandleFunc("GET /api/notes/{id}", notesAuthed(s.apiNote))
 	mux.HandleFunc("PATCH /api/notes/{id}", notesAuthed(s.apiNoteUpdate))
-	mux.HandleFunc("DELETE /api/notes/{id}", authed(s.apiNoteDelete))
+	mux.HandleFunc("DELETE /api/notes/{id}", notesAuthed(s.apiNoteDelete)) // ⋯ → Delete in a note window
 	mux.HandleFunc("POST /api/notes/{id}/move", authed(s.apiNoteMove))
 	mux.HandleFunc("POST /api/notes/{id}/images", notesAuthed(s.apiNoteAddImage))
 	mux.HandleFunc("GET /api/notes/{id}/images/{img}", notesAuthed(s.apiNoteImage))
