@@ -234,3 +234,58 @@ func TestNoteNear(t *testing.T) {
 		t.Fatalf("%d %+v", w.Code, got.Bounds)
 	}
 }
+
+func TestNoteBatch(t *testing.T) {
+	s, _ := newNoteServer(t)
+	set := s.NoteSettings()
+	mk := func(c protocol.NoteCreate) noteRec {
+		t.Helper()
+		r, err := s.notes.create("windows", c, nil, set, nil, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	g := mk(protocol.NoteCreate{Kind: protocol.NoteGroup})
+	c := mk(protocol.NoteCreate{Parent: g.ID, Text: "child"})
+	a := mk(protocol.NoteCreate{Text: "a"})
+	b := mk(protocol.NoteCreate{Text: "b"})
+	other := mk(protocol.NoteCreate{Text: "keep"})
+
+	// Hide skips the note in the group; show brings the rest back.
+	if n, err := s.notes.batch(noteBatch{IDs: []string{g.ID, c.ID, a.ID}, Action: "hide"}, ""); err != nil || n != 2 {
+		t.Fatalf("hide: %d %v", n, err)
+	}
+	if r, _ := s.notes.get(a.ID); r.Open {
+		t.Fatal("a still open")
+	}
+	if n, _ := s.notes.batch(noteBatch{IDs: []string{g.ID, a.ID, b.ID}, Action: "show"}, ""); n != 2 {
+		t.Fatalf("show: %d", n)
+	}
+	if _, err := s.notes.batch(noteBatch{IDs: []string{a.ID}, Action: "color", Color: "nope"}, ""); err == nil {
+		t.Fatal("unknown colour taken")
+	}
+	if n, _ := s.notes.batch(noteBatch{IDs: []string{a.ID, b.ID}, Action: "color", Color: "blue"}, ""); n != 2 {
+		t.Fatalf("color: %d", n)
+	}
+	// Move skips groups and notes already there.
+	if n, err := s.notes.batch(noteBatch{IDs: []string{a.ID, b.ID, c.ID, g.ID}, Action: "move", Parent: g.ID}, ""); err != nil || n != 2 {
+		t.Fatalf("move: %d %v", n, err)
+	}
+	if r, _ := s.notes.get(g.ID); len(r.Children) != 3 {
+		t.Fatalf("group children %v", r.Children)
+	}
+	if _, err := s.notes.batch(noteBatch{IDs: []string{a.ID}, Action: "move", Parent: other.ID}, ""); err == nil {
+		t.Fatal("moved into a text note")
+	}
+	// Deleting the group and its notes: the notes go with the group.
+	if n, err := s.notes.batch(noteBatch{IDs: []string{g.ID, c.ID, a.ID}, Action: "delete"}, ""); err != nil || n != 1 {
+		t.Fatalf("delete: %d %v", n, err)
+	}
+	if l := s.notes.list(); len(l) != 1 || l[0].ID != other.ID {
+		t.Fatalf("left %+v", l)
+	}
+	if _, err := s.notes.batch(noteBatch{IDs: []string{"x"}, Action: "explode"}, ""); err == nil {
+		t.Fatal("unknown action taken")
+	}
+}

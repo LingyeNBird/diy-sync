@@ -736,6 +736,16 @@ func (n *noteStore) remove(id string, check noteCheck, editor string) error {
 			return err
 		}
 	}
+	ids := n.removeLocked(r)
+	n.saveLocked()
+	n.notifyLocked(editor, ids...)
+	return nil
+}
+
+// removeLocked deletes r (with its notes if a group) and returns the notes
+// that changed, its former group included.
+func (n *noteStore) removeLocked(r *noteRec) []string {
+	id := r.ID
 	ids := append([]string{id}, r.Children...)
 	if p := n.parentOf(r); p != nil {
 		p.Children = slices.DeleteFunc(p.Children, func(c string) bool { return c == id })
@@ -750,9 +760,7 @@ func (n *noteStore) remove(id string, check noteCheck, editor string) error {
 		delete(n.focus, d)
 	}
 	n.order = slices.DeleteFunc(n.order, func(o string) bool { return n.notes[o] == nil })
-	n.saveLocked()
-	n.notifyLocked(editor, ids...)
-	return nil
+	return ids
 }
 
 // move puts a note into a group at index (< 0: at the end), or, with
@@ -764,16 +772,28 @@ func (n *noteStore) move(id, parent string, index int, editor string) (noteRec, 
 	if r == nil {
 		return noteRec{}, errNoteNotFound
 	}
+	ids, err := n.moveLocked(r, parent, index)
+	if err != nil {
+		return noteRec{}, err
+	}
+	n.saveLocked()
+	n.notifyLocked(editor, ids...)
+	return r.clone(), nil
+}
+
+// moveLocked does the move and returns the notes that changed.
+func (n *noteStore) moveLocked(r *noteRec, parent string, index int) ([]string, error) {
+	id := r.ID
 	var to *noteRec
 	if parent != "" {
 		if to = n.notes[parent]; to == nil {
-			return noteRec{}, errNoteNotFound
+			return nil, errNoteNotFound
 		}
 		if to.Kind != protocol.NoteGroup {
-			return noteRec{}, errors.New("notes can only be added to a group")
+			return nil, errors.New("notes can only be added to a group")
 		}
 		if r.Kind == protocol.NoteGroup {
-			return noteRec{}, errors.New("a group can't be in a group")
+			return nil, errors.New("a group can't be in a group")
 		}
 	}
 	ids := []string{id}
@@ -796,9 +816,88 @@ func (n *noteStore) move(id, parent string, index int, editor string) (noteRec, 
 		n.focus[id] = n.fseq
 	}
 	r.touch()
+	return ids, nil
+}
+
+// noteBatch is one change to the notes selected in the panel.
+type noteBatch struct {
+	IDs    []string `json:"ids"`
+	Action string   `json:"action"`           // delete, show, hide, color, move
+	Color  string   `json:"color,omitempty"`  // color
+	Parent string   `json:"parent,omitempty"` // move: the group, "" = out of any group
+}
+
+// batch applies b to every selected note it fits, under one lock and with
+// one save, and returns how many notes it changed. Notes that are gone (a
+// group's notes when the group was deleted first) or that the action does
+// not fit (show/hide on a note in a group, move on a group, a note already
+// where it should be) are skipped.
+func (n *noteStore) batch(b noteBatch, editor string) (int, error) {
+	switch b.Action {
+	case "delete", "show", "hide":
+	case "color":
+		if _, ok := noteColors[b.Color]; !ok {
+			return 0, fmt.Errorf("unknown color %q", b.Color)
+		}
+	case "move":
+	default:
+		return 0, fmt.Errorf("unknown action %q", b.Action)
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if b.Action == "move" && b.Parent != "" {
+		if to := n.notes[b.Parent]; to == nil {
+			return 0, errNoteNotFound
+		} else if to.Kind != protocol.NoteGroup {
+			return 0, errors.New("notes can only be added to a group")
+		}
+	}
+	var changed []string
+	done := 0
+	for _, id := range b.IDs {
+		r := n.notes[id]
+		if r == nil {
+			continue
+		}
+		switch b.Action {
+		case "delete":
+			changed = append(changed, n.removeLocked(r)...)
+		case "show", "hide":
+			open := b.Action == "show"
+			if r.Parent != "" || r.Open == open {
+				continue
+			}
+			r.Open = open
+			if open {
+				n.fseq++
+				n.focus[id] = n.fseq
+			}
+			changed = append(changed, id)
+		case "color":
+			if r.Color == b.Color {
+				continue
+			}
+			r.Color = b.Color
+			changed = append(changed, id)
+		case "move":
+			if r.Kind == protocol.NoteGroup || r.Parent == b.Parent {
+				continue
+			}
+			ids, err := n.moveLocked(r, b.Parent, -1)
+			if err != nil {
+				continue
+			}
+			changed = append(changed, ids...)
+		}
+		done++
+	}
+	if done == 0 {
+		return 0, nil
+	}
 	n.saveLocked()
-	n.notifyLocked(editor, ids...)
-	return r.clone(), nil
+	slices.Sort(changed)
+	n.notifyLocked(editor, slices.Compact(changed)...)
+	return done, nil
 }
 
 // setAllOpen shows or hides every window.

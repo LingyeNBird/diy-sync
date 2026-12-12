@@ -1,5 +1,6 @@
 // Sticky notes in the panel: every note (also the hidden ones) in one tab,
 // the note settings in another (the tray's "Sticky note settings" opens it).
+// Ticking notes turns the table header into actions for all of them.
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
@@ -13,11 +14,13 @@ import {
   FolderInput,
   Image,
   Layers,
+  Palette,
   Pin,
   Plus,
   StickyNote,
   Trash2,
   Type,
+  X,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -39,6 +42,7 @@ import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter } from '@/components/ui/card'
+import { Checkbox } from '@/components/ui/checkbox'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -109,6 +113,8 @@ export function Notes({ tab = 'notes' }: { tab?: NotesTab }) {
     queryFn: () => noteApi<NoteList>('GET', '/api/notes'),
   })
   const [deleting, setDeleting] = useState<Note>()
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
+  const [bulkDeleting, setBulkDeleting] = useState(false)
 
   useEffect(
     () =>
@@ -120,6 +126,29 @@ export function Notes({ tab = 'notes' }: { tab?: NotesTab }) {
   const byId = useMemo(() => new Map(notes.map((n) => [n.id, n])), [notes])
   const groups = notes.filter((n) => n.kind === 'group')
   const top = notes.filter((n) => !n.parent || !byId.has(n.parent))
+  // Notes deleted meanwhile drop out of the selection.
+  const selected = [...picked].filter((id) => byId.has(id))
+  const withChildren = (id: string) => {
+    const n = byId.get(id)
+    return [id, ...(n?.kind === 'group' ? (n.children ?? []) : [])]
+  }
+  // What a delete takes: a group goes with its notes.
+  const doomed = new Set(selected.flatMap(withChildren))
+  const pick = (n: Note, on: boolean) =>
+    setPicked((prev) => {
+      const next = new Set(prev)
+      for (const id of withChildren(n.id)) {
+        if (on) next.add(id)
+        else next.delete(id)
+      }
+      return next
+    })
+  const allPicked =
+    selected.length === notes.length
+      ? true
+      : selected.length > 0
+        ? 'indeterminate'
+        : false
 
   const run = async (f: () => Promise<unknown>, done?: string) => {
     try {
@@ -132,6 +161,10 @@ export function Notes({ tab = 'notes' }: { tab?: NotesTab }) {
   }
   const patch = (n: Note, body: Record<string, unknown>) =>
     run(() => noteApi('PATCH', notePath(n.id), body))
+  const bulk = (action: string, extra?: Record<string, string>) =>
+    run(() =>
+      noteApi('POST', '/api/notes/batch', { ids: selected, action, ...extra })
+    )
 
   return (
     <PageShell
@@ -207,17 +240,49 @@ export function Notes({ tab = 'notes' }: { tab?: NotesTab }) {
             </Card>
           ) : (
             <div className='overflow-hidden rounded-lg border bg-card'>
-              <Table>
+              {/* Fixed column widths: the header turning into the actions
+                  for the ticked notes must not move the columns. */}
+              <Table className='min-w-[40rem] table-fixed'>
+                <colgroup>
+                  <col className='w-10' />
+                  <col />
+                  <col className='w-28' />
+                  <col className='w-28' />
+                  <col className='w-36' />
+                </colgroup>
                 <TableHeader>
-                  <TableRow className='bg-muted/40'>
-                    <TableHead className='ps-4'>{t('notes.colNote')}</TableHead>
-                    <TableHead className='w-28'>
-                      {t('notes.colStatus')}
+                  <TableRow className='bg-muted/40 hover:bg-muted/40'>
+                    <TableHead className='ps-4'>
+                      <Checkbox
+                        checked={allPicked}
+                        onCheckedChange={(v) =>
+                          setPicked(
+                            v === true
+                              ? new Set(notes.map((n) => n.id))
+                              : new Set()
+                          )
+                        }
+                        aria-label={t('notes.selectAll')}
+                      />
                     </TableHead>
-                    <TableHead className='w-28'>
-                      {t('notes.colUpdated')}
-                    </TableHead>
-                    <TableHead className='w-36 pe-4' />
+                    {selected.length > 0 ? (
+                      <TableHead colSpan={4} className='pe-4'>
+                        <BulkBar
+                          count={selected.length}
+                          groups={groups}
+                          onRun={bulk}
+                          onDelete={() => setBulkDeleting(true)}
+                          onClear={() => setPicked(new Set())}
+                        />
+                      </TableHead>
+                    ) : (
+                      <>
+                        <TableHead>{t('notes.colNote')}</TableHead>
+                        <TableHead>{t('notes.colStatus')}</TableHead>
+                        <TableHead>{t('notes.colUpdated')}</TableHead>
+                        <TableHead className='pe-4' />
+                      </>
+                    )}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -226,6 +291,8 @@ export function Notes({ tab = 'notes' }: { tab?: NotesTab }) {
                       key={n.id}
                       note={n}
                       groups={groups}
+                      selected={picked.has(n.id)}
+                      onSelect={(on) => pick(n, on)}
                       onPatch={patch}
                       onRun={run}
                       onDelete={setDeleting}
@@ -240,6 +307,8 @@ export function Notes({ tab = 'notes' }: { tab?: NotesTab }) {
                               note={c}
                               groups={groups}
                               child
+                              selected={picked.has(c.id)}
+                              onSelect={(on) => pick(c, on)}
                               onPatch={patch}
                               onRun={run}
                               onDelete={setDeleting}
@@ -289,11 +358,156 @@ export function Notes({ tab = 'notes' }: { tab?: NotesTab }) {
             )
         }}
       />
+
+      <ConfirmDialog
+        open={bulkDeleting}
+        onOpenChange={setBulkDeleting}
+        title={t('notes.bulkDeleteTitle')}
+        desc={t('notes.bulkDeleteDesc', { count: doomed.size })}
+        confirmText={t('notes.delete')}
+        destructive
+        handleConfirm={() => {
+          const ids = selected
+          const count = doomed.size
+          setBulkDeleting(false)
+          setPicked(new Set())
+          void run(
+            () =>
+              noteApi('POST', '/api/notes/batch', { ids, action: 'delete' }),
+            t('notes.bulkDeleted', { count })
+          )
+        }}
+      />
     </PageShell>
   )
 }
 
 const kindIcons = { text: Type, images: Image, group: Layers }
+
+/** The note colours as a strip of swatches, the current one ticked. */
+function ColorStrip({
+  value,
+  onPick,
+}: {
+  value?: string
+  onPick: (color: string) => void
+}) {
+  const { t } = useTranslation()
+  return (
+    <div className='flex' role='radiogroup' aria-label={t('notes.color')}>
+      {Object.entries(noteColors).map(([name, c]) => (
+        <button
+          key={name}
+          type='button'
+          role='radio'
+          aria-checked={value === name}
+          title={tx(`notes.colors.${name}`)}
+          onClick={() => onPick(name)}
+          className='flex h-9 flex-1 items-center justify-center text-black/70 hover:brightness-95'
+          style={{ background: c.light }}
+        >
+          {value === name && <Check className='size-4' />}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/**
+ * The table header while notes are ticked: how many, and what to do with
+ * all of them. Show and hide skip notes in a group (their group's window
+ * decides), move skips groups.
+ */
+function BulkBar({
+  count,
+  groups,
+  onRun,
+  onDelete,
+  onClear,
+}: {
+  count: number
+  groups: Note[]
+  onRun: (action: string, extra?: Record<string, string>) => Promise<void>
+  onDelete: () => void
+  onClear: () => void
+}) {
+  const { t } = useTranslation()
+  const [colorOpen, setColorOpen] = useState(false)
+  return (
+    <div className='flex items-center gap-1 font-normal'>
+      <span className='me-auto text-sm'>{t('notes.selected', { count })}</span>
+      <Button
+        size='sm'
+        variant='outline'
+        className='h-7'
+        onClick={() => void onRun('show')}
+      >
+        <Eye /> {t('notes.show')}
+      </Button>
+      <Button
+        size='sm'
+        variant='outline'
+        className='h-7'
+        onClick={() => void onRun('hide')}
+      >
+        <EyeOff /> {t('notes.hide')}
+      </Button>
+      <DropdownMenu open={colorOpen} onOpenChange={setColorOpen}>
+        <DropdownMenuTrigger asChild>
+          <Button size='sm' variant='outline' className='h-7'>
+            <Palette /> {t('notes.color')}
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align='end' className='w-52 overflow-hidden p-0'>
+          <ColorStrip
+            onPick={(color) => {
+              setColorOpen(false)
+              void onRun('color', { color })
+            }}
+          />
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button size='sm' variant='outline' className='h-7'>
+            <FolderInput /> {t('notes.moveTo')}
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align='end'>
+          <DropdownMenuItem onSelect={() => void onRun('move', { parent: '' })}>
+            {t('notes.noGroup')}
+          </DropdownMenuItem>
+          {groups.map((g) => (
+            <DropdownMenuItem
+              key={g.id}
+              onSelect={() => void onRun('move', { parent: g.id })}
+            >
+              {noteLabel(g)}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <Button
+        size='sm'
+        variant='outline'
+        className='h-7 text-destructive hover:text-destructive'
+        onClick={onDelete}
+      >
+        <Trash2 /> {t('notes.delete')}
+      </Button>
+      <Button
+        size='icon'
+        variant='ghost'
+        className='size-7'
+        title={t('notes.clearSelection')}
+        aria-label={t('notes.clearSelection')}
+        onClick={onClear}
+      >
+        <X />
+      </Button>
+    </div>
+  )
+}
 
 /**
  * One note: name and what it is, whether its window is shown, when it
@@ -304,6 +518,8 @@ function NoteRow({
   note,
   groups,
   child,
+  selected,
+  onSelect,
   onPatch,
   onRun,
   onDelete,
@@ -311,6 +527,8 @@ function NoteRow({
   note: Note
   groups: Note[]
   child?: boolean
+  selected: boolean
+  onSelect: (on: boolean) => void
   onPatch: (n: Note, body: Record<string, unknown>) => Promise<void>
   onRun: (f: () => Promise<unknown>) => Promise<void>
   onDelete: (n: Note) => void
@@ -322,8 +540,18 @@ function NoteRow({
     onRun(() => noteApi('POST', `${notePath(note.id)}/move`, { parent }))
 
   return (
-    <TableRow className={cn(child && 'bg-muted/20')}>
-      <TableCell className={cn('ps-4', child && 'ps-11')}>
+    <TableRow
+      data-state={selected ? 'selected' : undefined}
+      className={cn(child && 'bg-muted/20')}
+    >
+      <TableCell className='ps-4'>
+        <Checkbox
+          checked={selected}
+          onCheckedChange={(v) => onSelect(v === true)}
+          aria-label={t('notes.selectNote', { name: noteLabel(note) })}
+        />
+      </TableCell>
+      <TableCell className={cn(child && 'ps-9')}>
         <div className='flex items-center gap-3'>
           <span
             className='flex size-7 shrink-0 items-center justify-center rounded-md border'
@@ -414,26 +642,10 @@ function NoteRow({
               className='w-52 overflow-hidden p-0'
             >
               {!child && (
-                <div
-                  className='flex'
-                  role='radiogroup'
-                  aria-label={t('notes.color')}
-                >
-                  {Object.entries(noteColors).map(([name, c]) => (
-                    <button
-                      key={name}
-                      type='button'
-                      role='radio'
-                      aria-checked={color === name}
-                      title={tx(`notes.colors.${name}`)}
-                      onClick={() => void onPatch(note, { color: name })}
-                      className='flex h-9 flex-1 items-center justify-center text-black/70 hover:brightness-95'
-                      style={{ background: c.light }}
-                    >
-                      {color === name && <Check className='size-4' />}
-                    </button>
-                  ))}
-                </div>
+                <ColorStrip
+                  value={color}
+                  onPick={(name) => void onPatch(note, { color: name })}
+                />
               )}
               <div className='p-1'>
                 {note.kind !== 'group' && (

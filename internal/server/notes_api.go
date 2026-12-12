@@ -267,6 +267,20 @@ func (s *Server) apiNoteMove(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, s.panelNote(rec))
 }
 
+// apiNotesBatch changes the notes selected in the panel at once.
+func (s *Server) apiNotesBatch(w http.ResponseWriter, r *http.Request) {
+	var req noteBatch
+	if !decode(w, r, &req) {
+		return
+	}
+	n, err := s.notes.batch(req, r.Header.Get(editorHeader))
+	if err != nil {
+		noteErr(w, err)
+		return
+	}
+	writeJSON(w, map[string]int{"changed": n})
+}
+
 func (s *Server) apiNotesOpen(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Open bool `json:"open"`
