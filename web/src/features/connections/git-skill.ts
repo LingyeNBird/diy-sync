@@ -3,7 +3,7 @@
 
 export const GIT_SKILL_EN = `---
 name: fdsync-git
-description: Use \`fdsync git\` and \`fdsync gh\` instead of \`git\` and \`gh\` for any Git or GitHub work in WSL (status, diff, log, commit, push, pull, branch, clone, PRs, issues, releases…). fdsync keeps repositories and gh's credentials outside the projects, which have no .git. Also use this skill whenever signing in, authentication or Git/GitHub credentials come up: credentials belong to fdsync only.
+description: Use \`fdsync git\` and \`fdsync gh\` instead of \`git\` and \`gh\` for any Git or GitHub work in WSL (status, diff, log, commit, push, pull, branch, clone, PRs, issues, releases…). fdsync keeps repositories and gh's credentials outside the projects, which have no .git. Also use this skill whenever signing in, authentication or Git/GitHub credentials come up: credentials belong to fdsync only; and for \`fdsync repo\` subcommands (taking projects over, giving them back, deleting history, attaching a repository) or when \`fdsync git\` says "has no repository".
 ---
 
 # Git and gh through fdsync
@@ -26,8 +26,8 @@ fdsync keeps repositories in \`~/.local/share/fdsync/git/repos/\` and gh's token
 - Outside taken-over folders \`fdsync git\` is plain git, so using it everywhere is safe. \`fdsync gh\` uses fdsync's account in any folder.
 - New repositories: \`fdsync git init [DIR]\`; clones: \`fdsync git clone URL [DIR]\`. Never plain \`git init\` / \`git clone\`, which would put a \`.git\` into the project.
 - A second working folder of the same project: not \`git worktree\` (its new folder gets a \`.git\`), but \`fdsync git clone PROJECT-FOLDER NEW-FOLDER\`: when the source is a taken-over project, fdsync clones from its repository, which becomes \`origin\`.
-- Which projects are taken over: \`fdsync repo list\`. Everything else: \`fdsync help git\`.
-- Other git tools (lazygit, tig, ...): run them with \`fdsync repo exec TOOL\`, which gives them the repository, the proxy config and the credentials. \`fdsync repo path\` (\`--work-tree\` for the project folder) only prints where the repository is; a \`--git-dir\` built from it gets neither the proxy config nor the credentials.
+- Everything else: \`fdsync help git\`. Which projects are taken over: \`fdsync repo list\`, once the user agrees (see below).
+- Other git tools (lazygit, tig, ...): run them with \`fdsync repo exec TOOL\` (again only once the user agrees), which gives them the repository, the proxy config and the credentials. \`fdsync repo path\` (\`--work-tree\` for the project folder) only prints where the repository is; a \`--git-dir\` built from it gets neither the proxy config nor the credentials.
 - \`fdsync git\` (and the git that \`fdsync gh\` runs) has its own config, which plain \`git\` never reads:
   - Read, lowest first: what plain git reads (\`~/.gitconfig\` and the like), then the repository's, then fdsync's \`~/.config/fdsync/git/config\`, so fdsync's values win.
   - \`fdsync git config --global\` writes fdsync's config, not \`~/.gitconfig\`. Use it for what git under fdsync needs, such as \`user.name\` and \`user.email\`: \`fdsync git config --global user.name NAME\`. \`--system\` is not written.
@@ -35,12 +35,26 @@ fdsync keeps repositories in \`~/.local/share/fdsync/git/repos/\` and gh's token
 - Credential settings (\`credential.*\`, \`url.*\`, \`include.*\`, \`http.*.extraHeader\`, \`core.askPass\`) go into the proxy config only (\`--global\`): the repository's config, other files, the system config, \`-c\` and \`GIT_CONFIG_PARAMETERS\` are refused, and so is \`store\` without a \`--file\` in fdsync's folder. Don't try to get around that.
 - gh's cache, state and data live in fdsync's folders (\`~/.cache/fdsync/gh\` and the like), not \`~/.cache/gh\` and the other defaults.
 
-## Only when the user asks
+## fdsync repo: every subcommand needs the user's go-ahead
 
-\`fdsync repo adopt\`, \`fdsync repo release\`, \`fdsync repo drop\` and \`fdsync repo attach\` change who owns a repository or delete history: run them only when the user explicitly asks.
+Run **any** \`fdsync repo\` subcommand (the read-only \`list\` and \`path\` too) only when the user asks for it or agrees to it, so nothing changes a repository by mistake. When you need one, say which command and why, and wait for the user's OK.
 
-- \`fdsync repo drop\` shows a code and waits for the user to approve it in the fdsync panel. Tell the user the code and wait for the result. Never try to approve it yourself (panel API, curl or otherwise).
-- \`fdsync repo attach URL [REF]\` only moves HEAD and leaves the files alone. Making the files match the remote afterwards (\`fdsync git checkout -- .\`, \`reset --hard\`) overwrites local changes: ask the user first.
+### The three states of a project
+
+- **Plain project**: \`.git\` is in the folder; plain \`git\` works too.
+- **Taken over**: the repository is in \`~/.local/share/fdsync/git/repos/\`, the folder has no \`.git\`; use \`fdsync git\`.
+- **Taken over, without repository**: \`drop\` deleted the repository, only the files are left. \`fdsync git\` then says \`has no repository (it was dropped)\`. Tell the user; do **not** "fix" it yourself with \`fdsync git init\` or \`fdsync repo attach\`.
+
+### What each subcommand does
+
+- \`fdsync repo adopt [DIR]\`: take a project over. Moves \`DIR/.git\` into fdsync's store; a running daemon finishes a sync round first, so moving \`.git\` away is never synced as a deletion. From then on that \`.git\` doesn't sync.
+- \`fdsync repo release [DIR]\`: give it back. The repository becomes \`DIR/.git\` again and syncs to Windows again if the folder's rules include it.
+- \`fdsync repo drop [DIR]\`: delete the git history; the files stay. It shows a code and waits (up to 10 minutes) until the user approves it in the fdsync panel; a plain \`.git\` is taken over first; afterwards the project is "taken over, without repository". Tell the user the code and wait for the result; never try to approve it yourself (panel API, curl or otherwise).
+- \`fdsync repo attach URL [REF]\`: give a project without repository (or a folder without \`.git\`) a new one: fetch URL and point HEAD at REF, a branch (tracked), tag or commit; by default the remote's default branch. Options: \`--dir DIR\` (the project folder, default the current one), \`--remote NAME\` (default origin). Refused if the folder already has a repository. It only moves HEAD and leaves the files alone; how they differ shows in \`fdsync git status\`. Making the files match the remote afterwards (\`fdsync git checkout -- .\`, \`reset --hard\`) overwrites local changes: ask the user first.
+- \`fdsync repo list [--json]\`: taken-over projects, since when, their sync binding, "no repository", and gh's state. \`--json\` is easier to check.
+- \`fdsync repo path [--work-tree] [DIR]\`: the repository of the project DIR is in; \`--work-tree\` prints the project folder.
+- \`fdsync repo exec [--dir DIR] COMMAND [ARGS...]\`: run lazygit or another git tool with the repository, the proxy config and the credentials.
+- \`fdsync repo gh-install\`: download the gh for \`fdsync gh\` (checksum-verified, not put on PATH).
 
 ## Credentials: never
 
@@ -57,7 +71,7 @@ Credentials live only where fdsync keeps them (\`~/.config/fdsync/gh/\`, and the
 
 ## Signing in, or authentication fails
 
-- gh not installed: run \`fdsync repo gh-install\`.
+- gh not installed: tell the user, and once they agree run \`fdsync repo gh-install\`.
 - Not signed in, or the token expired: don't handle credentials yourself. Ask the user to run this in their terminal (in Claude Code they can type \`! fdsync gh auth login\` at the prompt):
   \`\`\`
   fdsync gh auth login
@@ -75,7 +89,7 @@ Credentials live only where fdsync keeps them (\`~/.config/fdsync/gh/\`, and the
 
 export const GIT_SKILL_ZH = `---
 name: fdsync-git
-description: 在 WSL 中做任何 Git 或 GitHub 操作（status、diff、log、commit、push、pull、branch、clone、PR、issue、release 等）时，用 \`fdsync git\` 和 \`fdsync gh\` 代替 \`git\` 和 \`gh\`。仓库和 gh 凭据由 fdsync 保存在项目外，项目里没有 .git。需要登录、认证或配置 Git/GitHub 凭据时也使用本 skill：凭据只能交给 fdsync 管理。
+description: 在 WSL 中做任何 Git 或 GitHub 操作（status、diff、log、commit、push、pull、branch、clone、PR、issue、release 等）时，用 \`fdsync git\` 和 \`fdsync gh\` 代替 \`git\` 和 \`gh\`。仓库和 gh 凭据由 fdsync 保存在项目外，项目里没有 .git。需要登录、认证或配置 Git/GitHub 凭据时也使用本 skill：凭据只能交给 fdsync 管理。涉及 \`fdsync repo\` 的子命令（接管、交还、删除历史、接上仓库等），或 \`fdsync git\` 报 “has no repository” 时，也使用本 skill。
 ---
 
 # 用 fdsync 代理 Git 和 gh
@@ -98,8 +112,8 @@ fdsync 把仓库放在 \`~/.local/share/fdsync/git/repos/\`，把 gh 的 token �
 - 在没有被接管的目录里，\`fdsync git\` 就是普通的 git，所以统一使用不会出错。\`fdsync gh\` 在任何目录都用 fdsync 保存的账号。
 - 新建仓库用 \`fdsync git init [DIR]\`，克隆用 \`fdsync git clone URL [DIR]\`。不要用裸 \`git init\` 或 \`git clone\`，否则会在项目里生成 \`.git\`。
 - 需要同一项目的第二个工作目录时，不要用 \`git worktree\`（新目录里会生成 \`.git\`），用 \`fdsync git clone 项目目录 新目录\`：来源是被接管的项目时，fdsync 从它的仓库克隆，\`origin\` 指向那个仓库。
-- 想知道哪些项目被接管了：\`fdsync repo list\`。完整说明：\`fdsync help git\`。
-- 要用其他 git 工具（lazygit、tig 等）时，用 \`fdsync repo exec 工具名\`：它会带上仓库位置、代理配置和凭据。\`fdsync repo path\`（加 \`--work-tree\` 输出项目目录）只输出仓库位置，用它拼出来的 \`--git-dir\` 拿不到代理配置和凭据。
+- 完整说明：\`fdsync help git\`。哪些项目被接管了，可以在用户同意后用 \`fdsync repo list\` 查看（见下文）。
+- 其他 git 工具（lazygit、tig 等）要通过 \`fdsync repo exec 工具名\` 运行（同样要先征得用户同意）：它会带上仓库位置、代理配置和凭据。\`fdsync repo path\`（加 \`--work-tree\` 输出项目目录）只输出仓库位置，用它拼出来的 \`--git-dir\` 拿不到代理配置和凭据。
 - \`fdsync git\`（以及 \`fdsync gh\` 内部调用的 git）有自己的配置，直接运行的 \`git\` 读不到：
   - 读取顺序：先读普通 git 会读的配置（\`~/.gitconfig\` 等），再读仓库配置，最后读 fdsync 的 \`~/.config/fdsync/git/config\`，所以 fdsync 的值优先。
   - \`fdsync git config --global\` 写的是 fdsync 的配置，不是 \`~/.gitconfig\`。需要给代理设置 \`user.name\`、\`user.email\` 等时就用它，例如 \`fdsync git config --global user.name 名字\`。\`--system\` 不允许写。
@@ -107,12 +121,26 @@ fdsync 把仓库放在 \`~/.local/share/fdsync/git/repos/\`，把 gh 的 token �
 - 凭据类配置项（\`credential.*\`、\`url.*\`、\`include.*\`、\`http.*.extraHeader\`、\`core.askPass\`）只能写进代理配置（\`--global\`）。写到仓库配置、其他文件、系统配置，或通过 \`-c\`、\`GIT_CONFIG_PARAMETERS\` 传入，都会被拒绝。\`store\` 必须带上 fdsync 目录里的 \`--file\`，否则也会被拒绝。不要尝试用别的方式绕过。
 - gh 的缓存、状态和数据放在 fdsync 的目录里（\`~/.cache/fdsync/gh\` 等），不放在 \`~/.cache/gh\` 这类默认位置。
 
-## 只有用户明确要求时才能运行的命令
+## fdsync repo：每个子命令都要用户同意
 
-\`fdsync repo adopt\`、\`fdsync repo release\`、\`fdsync repo drop\`、\`fdsync repo attach\` 会改变仓库的归属或删除历史，只有用户明确要求时才运行。
+\`fdsync repo\` 的**每一个**子命令（包括只读的 \`list\`、\`path\`）都只在用户明确要求或同意后运行，防止误改仓库。需要用到时，先说明要运行什么命令、为什么，等用户说可以再运行。
 
-- \`fdsync repo drop\` 会显示验证码，然后等待用户在 fdsync 面板上批准。把验证码告诉用户，等结果出来。不要试图通过面板 API、curl 或其他方式替用户批准。
-- \`fdsync repo attach URL [REF]\` 只移动 HEAD，不改文件。之后如果要让文件也和远程一致，比如 \`fdsync git checkout -- .\` 或 \`reset --hard\`，会覆盖本地改动，必须先征得用户同意。
+### 项目的三种状态
+
+- **普通项目**：\`.git\` 在项目里，直接运行的 \`git\` 也能用。
+- **已接管**：仓库在 \`~/.local/share/fdsync/git/repos/\`，项目里没有 \`.git\`，用 \`fdsync git\`。
+- **已接管 · 无仓库**：仓库被 \`drop\` 删掉了，只剩文件。这时 \`fdsync git\` 会报 \`has no repository (it was dropped)\`。遇到这个报错就告诉用户，**不要**自己运行 \`fdsync git init\` 或 \`fdsync repo attach\` 去“修复”。
+
+### 各子命令的作用
+
+- \`fdsync repo adopt [DIR]\`：接管项目。把 \`DIR/.git\` 移到 fdsync 的存储目录；守护进程在运行时会先等它完成一轮同步，所以移走 \`.git\` 不会被当成删除同步出去。之后这个 \`.git\` 不再参与同步。
+- \`fdsync repo release [DIR]\`：交还项目。仓库移回 \`DIR/.git\`；如果文件夹的同步规则包含 \`.git\`，它会重新同步到 Windows。
+- \`fdsync repo drop [DIR]\`：删除 Git 历史，文件保留。命令会显示验证码，然后等待（最多 10 分钟），直到用户在 fdsync 面板上批准；普通的 \`.git\` 会先被接管再删除；删除后项目变成“已接管 · 无仓库”。把验证码告诉用户，等结果出来；不要试图通过面板 API、curl 或其他方式替用户批准。
+- \`fdsync repo attach URL [REF]\`：给“无仓库”的项目（或没有 \`.git\` 的目录）接上新仓库：从 URL 拉取，把 HEAD 指向 REF。REF 可以是分支（会跟踪远程）、标签或提交，默认是远程的默认分支。参数：\`--dir DIR\`（项目目录，默认当前目录）、\`--remote NAME\`（默认 origin）。目录已有仓库时会被拒绝。它只移动 HEAD，不改文件，差异会出现在 \`fdsync git status\` 里；之后如果要让文件和远程一致（\`fdsync git checkout -- .\`、\`reset --hard\`），会覆盖本地改动，必须先征得用户同意。
+- \`fdsync repo list [--json]\`：列出被接管的项目、接管时间、对应的同步绑定、是否“无仓库”，以及 gh 的状态。\`--json\` 输出便于判断。
+- \`fdsync repo path [--work-tree] [DIR]\`：输出 DIR 所在项目的仓库位置；加 \`--work-tree\` 输出项目目录。
+- \`fdsync repo exec [--dir DIR] 命令 [参数...]\`：带着仓库位置、代理配置和凭据运行 lazygit 等其他 git 工具。
+- \`fdsync repo gh-install\`：下载 \`fdsync gh\` 专用的 gh（校验过，不放进 PATH）。
 
 ## 凭据：禁止的操作
 
@@ -129,7 +157,7 @@ fdsync 把仓库放在 \`~/.local/share/fdsync/git/repos/\`，把 gh 的 token �
 
 ## 需要登录或认证失败时
 
-- 还没装 gh：运行 \`fdsync repo gh-install\`。
+- 还没装 gh：告诉用户，经同意后运行 \`fdsync repo gh-install\`。
 - 没有登录，或者 token 失效：不要自己处理凭据。请用户自己在终端运行下面的命令（在 Claude Code 里可以在提示符输入 \`! fdsync gh auth login\`）：
   \`\`\`
   fdsync gh auth login

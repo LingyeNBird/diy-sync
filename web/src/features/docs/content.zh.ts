@@ -405,7 +405,7 @@ export const docZh: Doc = {
         {
           t: 'note',
           tone: 'warn',
-          text: '`drop` 会删除全部提交历史，只能由你在面板上批准。AI 助手不应该替你运行 `adopt` / `release` / `drop` / `attach`，除非你明确要求。',
+          text: '`drop` 会删除全部提交历史，只能由你在面板上批准。AI 助手得到的指导是：`fdsync repo` 的每一个子命令（包括 `list`、`path`）都要先说明并等你同意才运行；遇到“无仓库”的报错只告诉你，不自己修。',
         },
       ],
     },

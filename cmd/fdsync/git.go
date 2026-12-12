@@ -143,10 +143,15 @@ GUIDE FOR AI ASSISTANTS
   - Never put "Co-Authored-By:" (or similar attribution) into a commit
     message: fdsync git commit takes it out, with everything after it, and
     warns.
-  - Don't run "fdsync repo adopt/release/drop/attach" unless the user asks.
-    drop waits for the user's approval in the panel: tell them the code; don't
-    try to approve it yourself. Ask before anything that overwrites files
-    (checkout -- ., reset --hard).
+  - Run no "fdsync repo" subcommand (adopt, release, drop, attach, and also
+    list, path, exec, gh-install) until the user asks for it or says yes:
+    say which command and why, then wait. What they do is under "Usage"
+    above. drop waits for the user's approval in the panel: tell them the
+    code; don't try to approve it yourself. Ask before anything that
+    overwrites files (checkout -- ., reset --hard).
+  - "has no repository (it was dropped)" from fdsync git: the project's
+    history was deleted on purpose. Tell the user; don't "fix" it with
+    "fdsync git init" or "fdsync repo attach".
   - "fdsync git config --global" writes fdsync's own git config: use it for
     settings git under fdsync needs (user.name, user.email, ...).
   - Credentials stay with fdsync: credentials for other hosts (GitLab and

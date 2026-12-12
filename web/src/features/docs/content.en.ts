@@ -426,7 +426,7 @@ export const docEn: Doc = {
         {
           t: 'note',
           tone: 'warn',
-          text: '`drop` deletes the whole commit history and only you can approve it, in the panel. AI assistants shouldn’t run `adopt` / `release` / `drop` / `attach` unless you ask them to.',
+          text: '`drop` deletes the whole commit history and only you can approve it, in the panel. AI assistants are told to run no `fdsync repo` subcommand (`list` and `path` included) before explaining it and getting your OK, and to only report a “no repository” error, not fix it.',
         },
       ],
     },
