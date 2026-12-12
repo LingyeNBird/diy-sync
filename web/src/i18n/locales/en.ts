@@ -840,6 +840,8 @@ const en = {
     },
   },
   notes: {
+    fontSearch: 'Search or type a font name…',
+    fontUse: 'Use “{{name}}”',
     selectAll: 'Select all',
     selectNote: 'Select “{{name}}”',
     selected: '{{count, number}} selected',

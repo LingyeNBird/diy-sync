@@ -75,7 +75,9 @@ import {
 } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { Hint } from '@/components/hint'
 import { PageShell } from '@/components/page-shell'
+import { FontPicker } from './font-picker'
 
 type NoteList = { notes: Note[]; settings: NoteSettings }
 
@@ -396,18 +398,18 @@ function ColorStrip({
   return (
     <div className='flex' role='radiogroup' aria-label={t('notes.color')}>
       {Object.entries(noteColors).map(([name, c]) => (
-        <button
-          key={name}
-          type='button'
-          role='radio'
-          aria-checked={value === name}
-          title={tx(`notes.colors.${name}`)}
-          onClick={() => onPick(name)}
-          className='flex h-9 flex-1 items-center justify-center text-black/70 hover:brightness-95'
-          style={{ background: c.light }}
-        >
-          {value === name && <Check className='size-4' />}
-        </button>
+        <Hint key={name} text={tx(`notes.colors.${name}`)} label>
+          <button
+            type='button'
+            role='radio'
+            aria-checked={value === name}
+            onClick={() => onPick(name)}
+            className='flex h-9 flex-1 items-center justify-center text-black/70 hover:brightness-95'
+            style={{ background: c.light }}
+          >
+            {value === name && <Check className='size-4' />}
+          </button>
+        </Hint>
       ))}
     </div>
   )
@@ -495,16 +497,16 @@ function BulkBar({
       >
         <Trash2 /> {t('notes.delete')}
       </Button>
-      <Button
-        size='icon'
-        variant='ghost'
-        className='size-7'
-        title={t('notes.clearSelection')}
-        aria-label={t('notes.clearSelection')}
-        onClick={onClear}
-      >
-        <X />
-      </Button>
+      <Hint text={t('notes.clearSelection')} label>
+        <Button
+          size='icon'
+          variant='ghost'
+          className='size-7'
+          onClick={onClear}
+        >
+          <X />
+        </Button>
+      </Hint>
     </div>
   )
 }
@@ -626,17 +628,18 @@ function NoteRow({
             </Button>
           )}
           <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                size='icon'
-                variant='ghost'
-                className='size-7'
-                title={t('notes.more')}
-                aria-label={t('notes.more')}
-              >
-                <Ellipsis />
-              </Button>
-            </DropdownMenuTrigger>
+            <Hint text={t('notes.more')}>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  size='icon'
+                  variant='ghost'
+                  className='size-7'
+                  aria-label={t('notes.more')}
+                >
+                  <Ellipsis />
+                </Button>
+              </DropdownMenuTrigger>
+            </Hint>
             <DropdownMenuContent
               align='end'
               className='w-52 overflow-hidden p-0'
@@ -743,20 +746,15 @@ function SettingsCard({
     <Card>
       <CardContent className='grid gap-6 lg:grid-cols-[1fr_280px]'>
         <div className='grid gap-4 sm:grid-cols-2'>
-          <datalist id='note-fonts'>
-            {fonts.map((f) => (
-              <option key={f} value={f} />
-            ))}
-          </datalist>
           <div className='space-y-1.5 sm:col-span-2'>
             <Label htmlFor='note-font'>{t('notes.font')}</Label>
             <div className='flex gap-2'>
-              <Input
+              <FontPicker
                 id='note-font'
-                list='note-fonts'
                 value={s.fontFamily}
-                placeholder={defaultSans}
-                onChange={(e) => set('fontFamily', e.target.value)}
+                fonts={fonts}
+                defaultLabel={defaultSans}
+                onChange={(v) => set('fontFamily', v)}
               />
               {queryFonts && (
                 <Button variant='outline' onClick={() => void loadFonts()}>
@@ -767,12 +765,12 @@ function SettingsCard({
           </div>
           <div className='space-y-1.5'>
             <Label htmlFor='note-title-font'>{t('notes.titleFont')}</Label>
-            <Input
+            <FontPicker
               id='note-title-font'
-              list='note-fonts'
               value={s.titleFontFamily}
-              placeholder={t('notes.titleFontSame')}
-              onChange={(e) => set('titleFontFamily', e.target.value)}
+              fonts={fonts}
+              defaultLabel={t('notes.titleFontSame')}
+              onChange={(v) => set('titleFontFamily', v)}
             />
           </div>
           <div className='space-y-1.5'>
@@ -788,12 +786,12 @@ function SettingsCard({
           </div>
           <div className='space-y-1.5 sm:col-span-2'>
             <Label htmlFor='note-mono'>{t('notes.monoFont')}</Label>
-            <Input
+            <FontPicker
               id='note-mono'
-              list='note-fonts'
               value={s.monoFamily}
-              placeholder={defaultMono}
-              onChange={(e) => set('monoFamily', e.target.value)}
+              fonts={fonts}
+              defaultLabel={defaultMono}
+              onChange={(v) => set('monoFamily', v)}
             />
           </div>
           <div className='space-y-1.5'>
@@ -859,17 +857,18 @@ function SettingsCard({
             <Label>{t('notes.defaultColor')}</Label>
             <div className='flex gap-2'>
               {Object.entries(noteColors).map(([name, c]) => (
-                <button
-                  key={name}
-                  type='button'
-                  title={tx(`notes.colors.${name}`)}
-                  onClick={() => set('color', name)}
-                  className={cn(
-                    'size-7 rounded-full border',
-                    s.color === name && 'ring-2 ring-ring ring-offset-2'
-                  )}
-                  style={{ background: c.light }}
-                />
+                <Hint key={name} text={tx(`notes.colors.${name}`)} label>
+                  <button
+                    type='button'
+                    aria-pressed={s.color === name}
+                    onClick={() => set('color', name)}
+                    className={cn(
+                      'size-7 rounded-full border',
+                      s.color === name && 'ring-2 ring-ring ring-offset-2'
+                    )}
+                    style={{ background: c.light }}
+                  />
+                </Hint>
               ))}
             </div>
           </div>

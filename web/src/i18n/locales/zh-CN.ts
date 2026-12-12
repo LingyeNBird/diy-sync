@@ -835,6 +835,8 @@ const zhCN: Messages = {
     },
   },
   notes: {
+    fontSearch: '搜索或输入字体名…',
+    fontUse: '使用“{{name}}”',
     selectAll: '全选',
     selectNote: '选择“{{name}}”',
     selected: '已选 {{count, number}} 个',

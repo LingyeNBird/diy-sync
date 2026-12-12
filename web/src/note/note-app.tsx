@@ -48,6 +48,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { Hint } from '@/components/hint'
+import { type Confirm, useConfirm } from './confirm'
 import { host, inWindow } from './host'
 
 type Loaded = { note: Note; items: Note[] }
@@ -247,12 +249,13 @@ export function NoteApp() {
 
   // Delete for good, after asking (a group goes with its notes). The
   // window of a deleted note closes; a group shows its other notes.
+  const [confirm, confirmDialog] = useConfirm()
   const remove = async (n: Note) => {
     const ask =
       n.kind === 'group'
         ? t('notes.deleteGroupConfirm', { count: n.children?.length ?? 0 })
         : t('notes.deleteConfirm')
-    if (!window.confirm(ask)) return
+    if (!(await confirm(ask, t('notes.delete')))) return
     try {
       await noteApi('DELETE', notePath(n.id))
       if (n.id !== noteId) await load()
@@ -316,15 +319,16 @@ export function NoteApp() {
                   {noteLabel(i)}
                 </button>
               ))}
-              <Button
-                variant='ghost'
-                size='icon'
-                className='size-6 shrink-0 [&_svg]:size-3.5'
-                title={t('notes.addToGroup')}
-                onClick={() => void addToGroup()}
-              >
-                <Plus />
-              </Button>
+              <Hint text={t('notes.addToGroup')} label>
+                <Button
+                  variant='ghost'
+                  size='icon'
+                  className='size-6 shrink-0 [&_svg]:size-3.5'
+                  onClick={() => void addToGroup()}
+                >
+                  <Plus />
+                </Button>
+              </Hint>
             </div>
           )}
           {note.kind === 'group' && current && (
@@ -346,6 +350,7 @@ export function NoteApp() {
               bg={bg}
               onPatch={patch}
               onAddImage={addImage}
+              confirm={confirm}
             />
           ) : (
             <div className='flex flex-1 items-center justify-center p-4 text-center text-xs opacity-60'>
@@ -363,6 +368,7 @@ export function NoteApp() {
           {error}
         </div>
       )}
+      {confirmDialog}
     </div>
   )
 }
@@ -388,11 +394,10 @@ function IconButton({
   onClick: () => void
   children: React.ReactNode
 }) {
-  return (
+  const button = (
     <Button
       variant='ghost'
       size='icon'
-      title={title}
       aria-label={title}
       aria-pressed={on}
       disabled={disabled}
@@ -405,6 +410,13 @@ function IconButton({
     >
       {children}
     </Button>
+  )
+  // A disabled button gets no pointer events: its hint (why it is
+  // disabled) goes on a wrapper.
+  return (
+    <Hint text={title}>
+      {disabled ? <span className='inline-flex'>{button}</span> : button}
+    </Hint>
   )
 }
 
@@ -490,17 +502,18 @@ function Header({
     >
       {onNew && (
         <DropdownMenu modal={false}>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant='ghost'
-              size='icon'
-              title={t('notes.newFromNote')}
-              aria-label={t('notes.newFromNote')}
-              className={iconButtonClass}
-            >
-              <Plus />
-            </Button>
-          </DropdownMenuTrigger>
+          <Hint text={t('notes.newFromNote')}>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant='ghost'
+                size='icon'
+                aria-label={t('notes.newFromNote')}
+                className={iconButtonClass}
+              >
+                <Plus />
+              </Button>
+            </DropdownMenuTrigger>
+          </Hint>
           <DropdownMenuContent
             align='start'
             className='w-44'
@@ -539,17 +552,18 @@ function Header({
           }}
         />
       ) : (
-        <span
-          className={cn(
-            'min-w-0 flex-1 truncate px-1 font-semibold',
-            !note.title && 'font-normal opacity-40'
-          )}
-          style={titleStyle}
-          title={t('notes.renameHint')}
-          onDoubleClick={() => setRenaming(true)}
-        >
-          {note.title || (child ? '' : t('notes.untitled'))}
-        </span>
+        <Hint text={t('notes.renameHint')}>
+          <span
+            className={cn(
+              'min-w-0 flex-1 truncate px-1 font-semibold',
+              !note.title && 'font-normal opacity-40'
+            )}
+            style={titleStyle}
+            onDoubleClick={() => setRenaming(true)}
+          >
+            {note.title || (child ? '' : t('notes.untitled'))}
+          </span>
+        </Hint>
       )}
       {note.kind === 'text' && (
         <IconButton
@@ -570,17 +584,18 @@ function Header({
         <Crosshair />
       </IconButton>
       <DropdownMenu modal={false}>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant='ghost'
-            size='icon'
-            title={t('notes.more')}
-            aria-label={t('notes.more')}
-            className={iconButtonClass}
-          >
-            <Ellipsis />
-          </Button>
-        </DropdownMenuTrigger>
+        <Hint text={t('notes.more')}>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant='ghost'
+              size='icon'
+              aria-label={t('notes.more')}
+              className={iconButtonClass}
+            >
+              <Ellipsis />
+            </Button>
+          </DropdownMenuTrigger>
+        </Hint>
         <DropdownMenuContent
           align='end'
           className='w-56 overflow-hidden p-0'
@@ -593,18 +608,18 @@ function Header({
               aria-label={t('notes.color')}
             >
               {Object.entries(noteColors).map(([name, c]) => (
-                <button
-                  key={name}
-                  type='button'
-                  role='radio'
-                  aria-checked={color === name}
-                  title={tx(`notes.colors.${name}`)}
-                  onClick={() => void onPatch(note.id, { color: name })}
-                  className='flex h-9 flex-1 items-center justify-center text-black/70 hover:brightness-95 dark:text-white/80 dark:hover:brightness-125'
-                  style={{ background: dark ? c.dark : c.light }}
-                >
-                  {color === name && <Check className='size-4' />}
-                </button>
+                <Hint key={name} text={tx(`notes.colors.${name}`)} label>
+                  <button
+                    type='button'
+                    role='radio'
+                    aria-checked={color === name}
+                    onClick={() => void onPatch(note.id, { color: name })}
+                    className='flex h-9 flex-1 items-center justify-center text-black/70 hover:brightness-95 dark:text-white/80 dark:hover:brightness-125'
+                    style={{ background: dark ? c.dark : c.light }}
+                  >
+                    {color === name && <Check className='size-4' />}
+                  </button>
+                </Hint>
               ))}
             </div>
           )}
@@ -649,6 +664,7 @@ function Body({
   bg,
   onPatch,
   onAddImage,
+  confirm,
 }: {
   note: Note
   settings?: NoteSettings
@@ -659,9 +675,17 @@ function Body({
     body: Record<string, unknown>
   ) => Promise<Note | undefined>
   onAddImage: (id: string, file: Blob) => Promise<void>
+  confirm: Confirm
 }) {
   if (note.kind === 'images')
-    return <ImagesBody note={note} onPatch={onPatch} onAddImage={onAddImage} />
+    return (
+      <ImagesBody
+        note={note}
+        onPatch={onPatch}
+        onAddImage={onAddImage}
+        confirm={confirm}
+      />
+    )
   return (
     <TextBody
       note={note}
@@ -816,6 +840,7 @@ function ImagesBody({
   note,
   onPatch,
   onAddImage,
+  confirm,
 }: {
   note: Note
   onPatch: (
@@ -823,6 +848,7 @@ function ImagesBody({
     body: Record<string, unknown>
   ) => Promise<Note | undefined>
   onAddImage: (id: string, file: Blob) => Promise<void>
+  confirm: Confirm
 }) {
   const { t } = useTranslation()
   const imgs = note.images ?? []
@@ -832,7 +858,7 @@ function ImagesBody({
     imgs.length === 1 ? 0 : zoom !== null && zoom < imgs.length ? zoom : null
 
   const remove = async (img: string) => {
-    if (!window.confirm(t('notes.deleteImage'))) return
+    if (!(await confirm(t('notes.deleteImage'), t('notes.removeImage')))) return
     try {
       await noteApi(
         'DELETE',
@@ -935,19 +961,20 @@ function ImagesBody({
           key={im.id}
           className='group relative overflow-hidden rounded bg-black/5 dark:bg-white/5'
         >
-          <button
-            type='button'
-            className='size-full'
-            onClick={() => setZoom(i)}
-            title={`${im.width} × ${im.height}`}
-          >
-            <img
-              src={noteImageURL(note.id, im.id)}
-              alt=''
-              draggable={false}
-              className='size-full object-contain'
-            />
-          </button>
+          <Hint text={`${im.width} × ${im.height}`} label>
+            <button
+              type='button'
+              className='size-full'
+              onClick={() => setZoom(i)}
+            >
+              <img
+                src={noteImageURL(note.id, im.id)}
+                alt=''
+                draggable={false}
+                className='size-full object-contain'
+              />
+            </button>
+          </Hint>
           <div className='absolute end-0.5 top-0.5 opacity-0 transition-opacity group-hover:opacity-100'>
             <IconButton
               title={t('notes.removeImage')}
