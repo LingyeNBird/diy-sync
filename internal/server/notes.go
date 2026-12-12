@@ -38,6 +38,7 @@ var (
 	errNoteNotFound  = errors.New("no such note")
 	errNoteForbidden = errors.New("this note is not yours and not assigned to clients")
 	errNoteConflict  = errors.New("the note changed in the meantime")
+	errNoteStale     = errors.New("the note changed since this client last read it")
 )
 
 // noteColors are the window backgrounds (light, dark) shown until a note's
@@ -259,6 +260,12 @@ type noteStore struct {
 	subs   map[chan noteEvent]struct{}
 	hosts  map[chan struct{}]struct{}
 	tokens map[string]time.Time // one-time window sign-in tickets
+	// seen: per client device, the revision of each note it last read in
+	// full or wrote. A write that replaces content (or a delete) must come
+	// from a client that has the current revision, so it can't overwrite
+	// what the user changed without having seen it. In memory: after a
+	// restart, clients read again before they write.
+	seen map[string]map[string]uint64
 }
 
 type noteFile struct {
@@ -269,7 +276,7 @@ type noteFile struct {
 func openNoteStore(dir string, log *slog.Logger) *noteStore {
 	n := &noteStore{dir: dir, log: log, notes: map[string]*noteRec{}, mem: map[string][]byte{},
 		focus: map[string]uint64{}, subs: map[chan noteEvent]struct{}{}, hosts: map[chan struct{}]struct{}{},
-		tokens: map[string]time.Time{}}
+		tokens: map[string]time.Time{}, seen: map[string]map[string]uint64{}}
 	if dir == "" {
 		return n
 	}
@@ -742,6 +749,43 @@ func (n *noteStore) remove(id string, check noteCheck, editor string) error {
 	return nil
 }
 
+// markSeen records that a client has these notes at these revisions
+// (it read them in full, created or wrote them).
+func (n *noteStore) markSeen(dev string, revs map[string]uint64) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	m := n.seen[dev]
+	if m == nil {
+		m = map[string]uint64{}
+		n.seen[dev] = m
+	}
+	for id, rev := range revs {
+		m[id] = rev
+	}
+}
+
+// upToDateLocked: the client has r's current revision.
+func (n *noteStore) upToDateLocked(dev string, r *noteRec) bool {
+	rev, ok := n.seen[dev][r.ID]
+	return ok && rev == r.Rev
+}
+
+// staleErr is the refusal for a client that hasn't seen r's current content.
+func staleErr(id string) error {
+	return fmt.Errorf("%w (or it hasn't read it): read it first (fdsync note get %s)", errNoteStale, id)
+}
+
+// childrenLocked returns a group's notes.
+func (n *noteStore) childrenLocked(r *noteRec) []*noteRec {
+	var out []*noteRec
+	for _, c := range r.Children {
+		if x := n.notes[c]; x != nil {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
 // removeLocked deletes r (with its notes if a group) and returns the notes
 // that changed, its former group included.
 func (n *noteStore) removeLocked(r *noteRec) []string {
@@ -758,6 +802,9 @@ func (n *noteStore) removeLocked(r *noteRec) []string {
 		}
 		delete(n.notes, d)
 		delete(n.focus, d)
+		for _, m := range n.seen {
+			delete(m, d)
+		}
 	}
 	n.order = slices.DeleteFunc(n.order, func(o string) bool { return n.notes[o] == nil })
 	return ids

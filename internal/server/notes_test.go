@@ -326,3 +326,90 @@ func TestNoteClientOpen(t *testing.T) {
 		t.Fatalf("note in a closed group: %s", b)
 	}
 }
+
+func TestNoteReadBeforeWrite(t *testing.T) {
+	s, hs := newNoteServer(t)
+	set := s.NoteSettings()
+	text := func(v string) *string { return &v }
+	// A note of the user's, assigned to clients.
+	u, _ := s.notes.create("windows", protocol.NoteCreate{Text: "user"}, nil, set, nil, "")
+	_, _ = s.notes.update(u.ID, noteChange{Assigned: ptr(true)}, nil, "")
+	path := "/notes/" + u.ID
+
+	if code, b := call(t, hs, "c-a", "PATCH", path, protocol.NoteUpdate{Text: text("ai")}); code != 409 || !strings.Contains(string(b), "fdsync note get "+u.ID) {
+		t.Fatalf("write unread: %d %s", code, b)
+	}
+	// Appending loses nothing: no read needed.
+	if code, b := call(t, hs, "c-a", "PATCH", path, protocol.NoteUpdate{Append: text("more")}); code != 200 {
+		t.Fatalf("append unread: %d %s", code, b)
+	}
+	// ...and it doesn't count as having read what was there.
+	if code, _ := call(t, hs, "c-a", "PATCH", path, protocol.NoteUpdate{Text: text("ai")}); code != 409 {
+		t.Fatalf("write after an unread append: %d", code)
+	}
+	call(t, hs, "c-a", "GET", path, nil)
+	if code, b := call(t, hs, "c-a", "PATCH", path, protocol.NoteUpdate{Text: text("ai 1")}); code != 200 {
+		t.Fatalf("write after reading: %d %s", code, b)
+	}
+	// Its own write is known: it can write again, and append and write.
+	if code, _ := call(t, hs, "c-a", "PATCH", path, protocol.NoteUpdate{Text: text("ai 2")}); code != 200 {
+		t.Fatalf("second write: %d", code)
+	}
+	call(t, hs, "c-a", "PATCH", path, protocol.NoteUpdate{Append: text("x")})
+	if code, _ := call(t, hs, "c-a", "PATCH", path, protocol.NoteUpdate{Title: text("t")}); code != 200 {
+		t.Fatalf("title after own append: %d", code)
+	}
+	// The user edits it: the client must read again. Another client never read it.
+	_, _ = s.notes.update(u.ID, noteChange{NoteUpdate: protocol.NoteUpdate{Text: text("user edit")}}, nil, "")
+	if code, _ := call(t, hs, "c-a", "PATCH", path, protocol.NoteUpdate{Text: text("ai 3")}); code != 409 {
+		t.Fatalf("write over a user edit: %d", code)
+	}
+	if code, _ := call(t, hs, "c-b", "PATCH", path, protocol.NoteUpdate{Text: text("b")}); code != 409 {
+		t.Fatalf("other client: %d", code)
+	}
+	// Moving or recolouring the window isn't a change of content.
+	call(t, hs, "c-a", "GET", path, nil)
+	_, _ = s.notes.update(u.ID, noteChange{Color: ptr("blue"), Open: ptr(false)}, nil, "")
+	if code, _ := call(t, hs, "c-a", "PATCH", path, protocol.NoteUpdate{Text: text("ai 4")}); code != 200 {
+		t.Fatalf("write after a colour change: %d", code)
+	}
+
+	// Its own note: created = known; deleting after a user edit needs a read.
+	code, b := call(t, hs, "c-a", "POST", "/notes", protocol.NoteCreate{Text: "mine"})
+	var mine protocol.Note
+	_ = json.Unmarshal(b, &mine)
+	if code != 200 {
+		t.Fatalf("create: %d %s", code, b)
+	}
+	if code, _ := call(t, hs, "c-a", "PATCH", "/notes/"+mine.ID, protocol.NoteUpdate{Text: text("mine 2")}); code != 200 {
+		t.Fatalf("write own new note: %d", code)
+	}
+	_, _ = s.notes.update(mine.ID, noteChange{NoteUpdate: protocol.NoteUpdate{Append: text("user added")}}, nil, "")
+	if code, _ := call(t, hs, "c-a", "DELETE", "/notes/"+mine.ID, nil); code != 409 {
+		t.Fatalf("delete over a user edit: %d", code)
+	}
+	call(t, hs, "c-a", "GET", "/notes/"+mine.ID, nil)
+	if code, _ := call(t, hs, "c-a", "DELETE", "/notes/"+mine.ID, nil); code != 204 {
+		t.Fatalf("delete after reading: %d", code)
+	}
+
+	// Its group: reading the group reads its notes; a user edit in one of
+	// them blocks deleting the group until it's read again.
+	code, b = call(t, hs, "c-a", "POST", "/notes", protocol.NoteCreate{Kind: protocol.NoteGroup})
+	var g protocol.Note
+	_ = json.Unmarshal(b, &g)
+	kid, _ := s.notes.create("windows", protocol.NoteCreate{Parent: g.ID, Text: "user's"}, nil, set, nil, "")
+	child := kid.ID
+	call(t, hs, "c-a", "GET", "/notes/"+g.ID, nil)
+	if code, _ := call(t, hs, "c-a", "PATCH", "/notes/"+child, protocol.NoteUpdate{Text: text("in group")}); code != 200 {
+		t.Fatalf("write a note read with its group: %d", code)
+	}
+	_, _ = s.notes.update(child, noteChange{NoteUpdate: protocol.NoteUpdate{Text: text("user")}}, nil, "")
+	if code, _ := call(t, hs, "c-a", "DELETE", "/notes/"+g.ID, nil); code != 409 {
+		t.Fatalf("delete a group with an unread edit: %d", code)
+	}
+	call(t, hs, "c-a", "GET", "/notes/"+g.ID, nil)
+	if code, _ := call(t, hs, "c-a", "DELETE", "/notes/"+g.ID, nil); code != 204 {
+		t.Fatalf("delete group after reading: %d", code)
+	}
+}

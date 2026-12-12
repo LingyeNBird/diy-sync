@@ -61,7 +61,10 @@ fdsync note delete ID                    # own notes only
 ```
 
 Like the clipboard, clients read notes only when asked; `fdsync help note`
-has a guide for AI assistants.
+has a guide for AI assistants. Replacing a note's text or deleting a note
+needs its latest content: the server refuses unless the client read it (or
+wrote it) since its last change, so it can't overwrite what you typed
+without having seen it. Appending needs no read.
 
 ## Git and gh without a .git in the project
 

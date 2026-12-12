@@ -28,9 +28,10 @@ USAGE
   fdsync note get    [--json] --open              read every note shown on the desktop
   fdsync note new    [flags] [TEXT... | -]        create a text note on the desktop (TEXT, or stdin)
   fdsync note new    --image FILE [--image FILE]  create an image note (one or more images, no text)
-  fdsync note write  [flags] ID [TEXT... | -]     replace a note's text (--append: add at the end)
+  fdsync note write  [flags] ID [TEXT... | -]     replace a note's text (--append: add at the end);
+                                                  read it first (get): see READ BEFORE WRITING
   fdsync note image  ID FILE...                   add images to an image note
-  fdsync note delete ID                           delete a note this client created
+  fdsync note delete ID                           delete a note this client created (read it first)
   fdsync note help                                show this guide
 
 FLAGS
@@ -56,6 +57,15 @@ WHAT A CLIENT MAY DO
     assigned group, where it may also add notes.
   The user can turn reading or writing off in the panel (Sticky notes).
 
+READ BEFORE WRITING
+  Replacing a note's text or title, and deleting a note, needs the note's
+  latest content: the server refuses (409, "the note changed since this
+  client last read it") unless this client read it with get, created it or
+  wrote it since its last change, so a write can't overwrite what the user
+  typed without having seen it. Then: get it again, work the user's changes
+  in, write again. --append and image only add, so they need no read.
+  After the server restarts, read again before writing.
+
 GUIDE FOR AI ASSISTANTS
   1. Read notes only when the user asks for it, like the clipboard: "look at my
      note", "read the sticky note about X", "what's in my notes".
@@ -74,6 +84,10 @@ GUIDE FOR AI ASSISTANTS
   3. "Write it into my note" / "update the note I assigned": the user must have
      assigned it (writable: true in list/get). If writing fails with 403, ask
      the user to click the assign button on that note.
+     Read the note (get) right before replacing its text, and write the
+     whole text you read with your change in it. If the write fails with
+     409, the user changed it meanwhile: get it again, keep their changes,
+     write again. Never write back an older copy you read earlier.
   4. Don't delete notes unless the user asks; you can only delete your own.
   5. Images you were given (files[].path) live in a temporary folder; don't
      copy them into the project. The next get with images empties that

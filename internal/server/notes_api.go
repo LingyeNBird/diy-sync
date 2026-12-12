@@ -117,7 +117,7 @@ func noteErr(w http.ResponseWriter, err error) {
 		writeErr(w, http.StatusNotFound, err)
 	case errors.Is(err, errNoteForbidden):
 		writeErr(w, http.StatusForbidden, err)
-	case errors.Is(err, errNoteConflict):
+	case errors.Is(err, errNoteConflict), errors.Is(err, errNoteStale):
 		writeErr(w, http.StatusConflict, err)
 	default:
 		writeErr(w, http.StatusBadRequest, err)
@@ -542,12 +542,15 @@ func (s *Server) handleNote(w http.ResponseWriter, r *http.Request) {
 	}
 	out := s.clientNote(rec, parent, a)
 	out.Children = nil
+	seen := map[string]uint64{rec.ID: rec.Rev}
 	for _, k := range kids {
 		if a.visible(&k, &rec) {
 			out.Children = append(out.Children, k.ID)
 			out.Items = append(out.Items, s.clientNote(k, &rec, a))
+			seen[k.ID] = k.Rev
 		}
 	}
+	s.notes.markSeen(a.dev, seen)
 	title := rec.Title
 	if title == "" {
 		title = preview(rec.Text)
@@ -630,6 +633,7 @@ func (s *Server) handleNoteCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.reg.add(a.dev, int64(rec.Size), 0)
+	s.notes.markSeen(a.dev, map[string]uint64{rec.ID: rec.Rev})
 	s.ev.add(Event{Kind: "note", ConnectionID: a.dev, Code: "noteCreated",
 		Params: map[string]any{"name": s.reg.name(a.dev), "note": rec.ID, "title": rec.Title}})
 	writeJSON(w, s.clientNoteOf(rec, a))
@@ -656,10 +660,27 @@ func (s *Server) handleNoteUpdate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	rec, err := s.notes.update(r.PathValue("id"), noteChange{NoteUpdate: req}, a.write, "")
+	// Replacing the text or title needs the current revision (read first);
+	// appending loses nothing and doesn't.
+	replaces := req.Text != nil || req.Title != nil
+	upToDate := false
+	check := func(rec, parent *noteRec) error {
+		if err := a.write(rec, parent); err != nil {
+			return err
+		}
+		upToDate = s.notes.upToDateLocked(a.dev, rec)
+		if replaces && !upToDate {
+			return staleErr(rec.ID)
+		}
+		return nil
+	}
+	rec, err := s.notes.update(r.PathValue("id"), noteChange{NoteUpdate: req}, check, "")
 	if err != nil {
 		noteErr(w, err)
 		return
+	}
+	if upToDate { // it knew the note before, so it knows it after its change
+		s.notes.markSeen(a.dev, map[string]uint64{rec.ID: rec.Rev})
 	}
 	writeJSON(w, s.clientNoteOf(rec, a))
 }
@@ -674,10 +695,21 @@ func (s *Server) handleNoteAddImage(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	rec, err := s.notes.addImages(r.PathValue("id"), []notePNG{im}, a.write, "")
+	upToDate := false // adding loses nothing: no need to have read it first
+	check := func(rec, parent *noteRec) error {
+		if err := a.write(rec, parent); err != nil {
+			return err
+		}
+		upToDate = s.notes.upToDateLocked(a.dev, rec)
+		return nil
+	}
+	rec, err := s.notes.addImages(r.PathValue("id"), []notePNG{im}, check, "")
 	if err != nil {
 		noteErr(w, err)
 		return
+	}
+	if upToDate {
+		s.notes.markSeen(a.dev, map[string]uint64{rec.ID: rec.Rev})
 	}
 	s.reg.add(a.dev, int64(len(im.png)), 0)
 	writeJSON(w, s.clientNoteOf(rec, a))
@@ -688,7 +720,23 @@ func (s *Server) handleNoteDelete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := s.notes.remove(r.PathValue("id"), a.del, ""); err != nil {
+	// Deleting needs the current revision too, of the note and of the notes
+	// in it (a group), so the user's edits aren't lost unseen.
+	check := func(rec, parent *noteRec) error {
+		if err := a.del(rec, parent); err != nil {
+			return err
+		}
+		if !s.notes.upToDateLocked(a.dev, rec) {
+			return staleErr(rec.ID)
+		}
+		for _, c := range s.notes.childrenLocked(rec) {
+			if a.visible(c, rec) && !s.notes.upToDateLocked(a.dev, c) {
+				return staleErr(rec.ID)
+			}
+		}
+		return nil
+	}
+	if err := s.notes.remove(r.PathValue("id"), check, ""); err != nil {
 		noteErr(w, err)
 		return
 	}
