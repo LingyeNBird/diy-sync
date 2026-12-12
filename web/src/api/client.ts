@@ -13,6 +13,7 @@ let csrf = ''
 export const setCsrf = (token: string) => {
   csrf = token
 }
+export const getCsrf = () => csrf
 
 async function request(method: string, path: string, body?: unknown): Promise<Response> {
   const headers: Record<string, string> = {}

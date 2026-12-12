@@ -21,6 +21,13 @@
 //	GET  /clipboard/{id}                   → image/png body (marks item read by WSL)
 //	POST /clipboard                        ← image body from WSL (copies to Windows clipboard + notifies)
 //	POST /clipboard/text                   ← ClipboardTextRequest from WSL (copies text to Windows clipboard)
+//	GET  /notes                            → NoteList (sticky notes the user didn't make private; no content)
+//	GET  /notes/{id}                       → Note with content (a group: with its items)
+//	GET  /notes/{id}/images/{img}          → image/png body
+//	POST /notes                            ← NoteCreate (JSON), or multipart: "note" = NoteCreate, "image" = files
+//	PATCH /notes/{id}                      ← NoteUpdate (own notes and notes the user assigned)
+//	POST /notes/{id}/images                ← image body (appended to an image note)
+//	DELETE /notes/{id}                     (own notes only)
 package protocol
 
 import (
@@ -406,4 +413,83 @@ type ClipboardList struct {
 // ClipboardTextRequest sends plain UTF-8 text from WSL to the Windows clipboard.
 type ClipboardTextRequest struct {
 	Text string `json:"text"`
+}
+
+// ---------------------------------------------------------------- sticky notes
+
+// Note kinds.
+const (
+	NoteText   = "text"   // text, viewed as plain text, Markdown or HTML
+	NoteImages = "images" // one or more images, no text
+	NoteGroup  = "group"  // a window with several notes (one level: no groups in groups)
+)
+
+// Views of a text note.
+const (
+	NoteViewPlain    = "plain"
+	NoteViewMarkdown = "markdown"
+	NoteViewHTML     = "html"
+)
+
+// Note is a sticky note on the Windows desktop.
+type Note struct {
+	ID     string `json:"id"`
+	Kind   string `json:"kind"`
+	Title  string `json:"title,omitempty"`
+	View   string `json:"view,omitempty"`   // text notes: plain | markdown | html
+	Text   string `json:"text,omitempty"`   // text notes; left out of lists
+	Parent string `json:"parent,omitempty"` // the group it is in
+	// Children are a group's notes, in tab order.
+	Children []string    `json:"children,omitempty"`
+	Images   []NoteImage `json:"images,omitempty"`
+	// Private notes are hidden from clients (the eye button).
+	Private bool `json:"private,omitempty"`
+	// Assigned notes may be written by clients (the "assign" button).
+	Assigned bool `json:"assigned,omitempty"`
+	// Origin: "windows", or "wsl:<device>" for a note a client created.
+	Origin     string    `json:"origin"`
+	OriginName string    `json:"originName,omitempty"` // the connection's name
+	Created    time.Time `json:"created"`
+	Updated    time.Time `json:"updated"`
+	Rev        uint64    `json:"rev"`               // changes on every edit
+	Size       int       `json:"size"`              // bytes of text, or of all images
+	Preview    string    `json:"preview,omitempty"` // lists: the start of the text
+	// Writable: this client may change the note (own or assigned); set in client responses.
+	Writable bool `json:"writable,omitempty"`
+	// Items are a group's notes with their content (GET /notes/{id} of a group).
+	Items []Note `json:"items,omitempty"`
+}
+
+// NoteImage is one image of an image note (stored as PNG).
+type NoteImage struct {
+	ID     string `json:"id"`
+	Width  int    `json:"width"`
+	Height int    `json:"height"`
+	Size   int    `json:"size"`
+}
+
+// NoteList is what a client may see: notes and groups, without content.
+type NoteList struct {
+	Notes []Note `json:"notes"`
+}
+
+// NoteCreate makes a note. Kind defaults to text, or to images when images
+// are sent along.
+type NoteCreate struct {
+	Kind   string `json:"kind,omitempty"`
+	Title  string `json:"title,omitempty"`
+	View   string `json:"view,omitempty"`
+	Text   string `json:"text,omitempty"`
+	Parent string `json:"parent,omitempty"` // add to this group
+}
+
+// NoteUpdate changes a note; nil fields stay as they are. Append adds text
+// at the end (after a newline when the text doesn't end with one). With Rev
+// set, the change fails with 409 when the note changed since.
+type NoteUpdate struct {
+	Title  *string `json:"title,omitempty"`
+	View   *string `json:"view,omitempty"`
+	Text   *string `json:"text,omitempty"`
+	Append *string `json:"append,omitempty"`
+	Rev    uint64  `json:"rev,omitempty"`
 }

@@ -32,6 +32,14 @@ export default defineConfig({
   build: {
     outDir: '../internal/panel/dist',
     emptyOutDir: true,
+    // Two pages: the panel, and the sticky note windows (note.html), each
+    // with its scripts' hashed names filled in by the build.
+    rollupOptions: {
+      input: {
+        main: path.resolve(__dirname, 'index.html'),
+        note: path.resolve(__dirname, 'note.html'),
+      },
+    },
     chunkSizeWarningLimit: 4096, // Monaco is one big, local chunk
   },
   // Pre-bundled up front so a browser test that first imports one of these

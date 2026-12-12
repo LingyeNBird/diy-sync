@@ -8,6 +8,7 @@ import {
   LayoutDashboard,
   MonitorSmartphone,
   Settings,
+  StickyNote,
   Trash2,
   ShieldCheck,
 } from 'lucide-react'
@@ -35,6 +36,7 @@ export const sidebarData: SidebarData = {
         },
         { title: 'nav.browser', url: '/browse', icon: Columns2 },
         { title: 'nav.clipboard', url: '/clipboard', icon: Images },
+        { title: 'nav.notes', url: '/notes', icon: StickyNote },
         { title: 'nav.trash', url: '/trash', icon: Trash2 },
         { title: 'nav.pairing', url: '/pair', icon: ShieldCheck },
       ],

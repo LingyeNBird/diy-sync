@@ -22,6 +22,7 @@ import {
   PinOff,
   RefreshCw,
   Sparkles,
+  StickyNote,
   Terminal,
   Trash2,
   Upload,
@@ -277,6 +278,19 @@ export function Clipboard() {
       }
     },
     [invalidate, onError, previewId, t, visible]
+  )
+
+  // The image becomes a new sticky note on the Windows desktop.
+  const toNote = useCallback(
+    async (id: string) => {
+      try {
+        await api('POST', `/api/clipboard/${encodeURIComponent(id)}/note`)
+        toast.success(t('clipboard.toNoteDone'))
+      } catch (e) {
+        onError(e)
+      }
+    },
+    [onError, t]
   )
 
   // Allow pasting an image directly into the Clipboard panel with Ctrl+V.
@@ -835,6 +849,9 @@ export function Clipboard() {
                     <a href={`/api/clipboard/${encodeURIComponent(preview.id)}`} download={`${preview.id}.png`}>
                       <Download /> {t('clipboard.download')}
                     </a>
+                  </Button>
+                  <Button size='sm' variant='outline' onClick={() => void toNote(preview.id)}>
+                    <StickyNote /> {t('clipboard.toNote')}
                   </Button>
                 </div>
                 <span className='hidden text-xs text-muted-foreground sm:inline'>{t('clipboard.lightboxKeys')}</span>

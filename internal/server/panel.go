@@ -42,7 +42,13 @@ const (
 type session struct {
 	csrf    string
 	expires time.Time
+	// notesOnly: a note window's session, good for the note API only
+	// (/api/notes/...), so a note's content can never reach the rest.
+	notesOnly bool
 }
+
+// noteSessionTTL: note windows stay open for days.
+const noteSessionTTL = 30 * 24 * time.Hour
 
 type panelAuth struct {
 	s        *Server
@@ -72,13 +78,24 @@ func (a *panelAuth) current(r *http.Request) *session {
 		delete(a.sessions, c.Value)
 		return nil
 	}
-	ss.expires = time.Now().Add(sessionTTL) // sliding
+	if ss.notesOnly {
+		ss.expires = time.Now().Add(noteSessionTTL)
+	} else {
+		ss.expires = time.Now().Add(sessionTTL) // sliding
+	}
 	return ss
 }
 
 func (a *panelAuth) start(w http.ResponseWriter) *session {
+	return a.startScoped(w, false)
+}
+
+func (a *panelAuth) startScoped(w http.ResponseWriter, notesOnly bool) *session {
 	id, csrf := newID()+newID(), newID()
-	ss := &session{csrf: csrf, expires: time.Now().Add(sessionTTL)}
+	ss := &session{csrf: csrf, expires: time.Now().Add(sessionTTL), notesOnly: notesOnly}
+	if notesOnly {
+		ss.expires = time.Now().Add(noteSessionTTL)
+	}
 	a.mu.Lock()
 	for k, v := range a.sessions { // drop expired ones
 		if time.Now().After(v.expires) {
@@ -117,6 +134,21 @@ func (s *Server) PanelHandler() http.Handler {
 	authed := func(h http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			ss := a.current(r)
+			if ss == nil || ss.notesOnly {
+				writeErr(w, http.StatusUnauthorized, errors.New("sign in first"))
+				return
+			}
+			if r.Method != http.MethodGet && subtle.ConstantTimeCompare([]byte(r.Header.Get(csrfHeader)), []byte(ss.csrf)) != 1 {
+				writeErr(w, http.StatusForbidden, errors.New("missing or wrong CSRF token"))
+				return
+			}
+			h(w, r)
+		}
+	}
+	// The note API also takes a note window's session (notes only).
+	notesAuthed := func(h http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			ss := a.current(r)
 			if ss == nil {
 				writeErr(w, http.StatusUnauthorized, errors.New("sign in first"))
 				return
@@ -128,6 +160,22 @@ func (s *Server) PanelHandler() http.Handler {
 			h(w, r)
 		}
 	}
+	mux.HandleFunc("GET /api/notes/enter", open(s.apiNoteEnter))
+	mux.HandleFunc("GET /api/notes/session", notesAuthed(s.apiNoteSession))
+	mux.HandleFunc("GET /api/notes/events", notesAuthed(s.apiNoteEvents))
+	mux.HandleFunc("GET /api/notes/settings", notesAuthed(s.apiNoteSettings))
+	mux.HandleFunc("PUT /api/notes/settings", authed(s.apiSaveNoteSettings))
+	mux.HandleFunc("GET /api/notes", authed(s.apiNotes))
+	mux.HandleFunc("POST /api/notes", notesAuthed(s.apiNoteCreate))
+	mux.HandleFunc("PUT /api/notes/open", authed(s.apiNotesOpen))
+	mux.HandleFunc("GET /api/notes/{id}", notesAuthed(s.apiNote))
+	mux.HandleFunc("PATCH /api/notes/{id}", notesAuthed(s.apiNoteUpdate))
+	mux.HandleFunc("DELETE /api/notes/{id}", authed(s.apiNoteDelete))
+	mux.HandleFunc("POST /api/notes/{id}/move", authed(s.apiNoteMove))
+	mux.HandleFunc("POST /api/notes/{id}/images", notesAuthed(s.apiNoteAddImage))
+	mux.HandleFunc("GET /api/notes/{id}/images/{img}", notesAuthed(s.apiNoteImage))
+	mux.HandleFunc("DELETE /api/notes/{id}/images/{img}", notesAuthed(s.apiNoteDeleteImage))
+	mux.HandleFunc("POST /api/clipboard/{id}/note", authed(s.apiClipboardToNote))
 	mux.HandleFunc("GET /api/session", open(s.apiSession))
 	mux.HandleFunc("POST /api/setup", open(s.apiSetup))
 	mux.HandleFunc("POST /api/login", open(s.apiLogin))
@@ -242,7 +290,8 @@ func (g *gzipWriter) Write(b []byte) (int, error) { return g.zw.Write(b) }
 // gzipped compresses API JSON (trees can be large).
 func gzipped(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/api/content" || strings.HasPrefix(r.URL.Path, "/api/clipboard/") || !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		if !strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/api/content" || strings.HasPrefix(r.URL.Path, "/api/clipboard/") ||
+			r.URL.Path == "/api/notes/events" || strings.Contains(r.URL.Path, "/images/") || !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
 			h.ServeHTTP(w, r)
 			return
 		}
@@ -266,6 +315,9 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 
 func (s *Server) apiSession(w http.ResponseWriter, r *http.Request) {
 	ss := s.panel.current(r)
+	if ss != nil && ss.notesOnly {
+		ss = nil
+	}
 	res := map[string]any{"authenticated": ss != nil, "setup": s.panel.passwordHash() == "", "setupAllowed": isLoopback(r.RemoteAddr)}
 	if ss != nil {
 		res["csrf"] = ss.csrf

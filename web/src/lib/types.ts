@@ -175,6 +175,7 @@ export type ActivityEvent = {
     | 'pair'
     | 'restore'
     | 'git'
+    | 'note'
   folderId?: string
   connectionId?: string
   path?: string

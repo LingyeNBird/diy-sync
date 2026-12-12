@@ -63,13 +63,15 @@ Usage:
   fdsync daemon [--bind FOLDER=PATH ...]  keep syncing in this terminal (bindings can also be made in the panel)
   fdsync sync   [--bind FOLDER=PATH ...]  one round, then exit
   fdsync clip   [list|get|help] [flags]   list, fetch, or show AI usage guide for Windows screenshots
+  fdsync note   list|get|new|write|image|delete|help
+                                          sticky notes on the Windows desktop ("fdsync help note": guide incl. for AI)
   fdsync git    <git arguments>           git, with a taken-over project's .git kept outside the project
   fdsync gh     <gh arguments>            gh, with its token kept in fdsync's config
   fdsync repo   adopt|release|drop|attach|list|path|exec|gh-install
                                           take projects over, drop or attach a repository ("fdsync help git")
   fdsync status                           show the connection and bindings
   fdsync upgrade [--check]                check for and install the newest release (restarts daemon)
-  fdsync help   [clip|git|gh|repo]        show usage help ("fdsync help clip" / "fdsync help git": guides incl. for AI)
+  fdsync help   [clip|note|git|gh|repo]        show usage help ("fdsync help clip" / "fdsync help git": guides incl. for AI)
   fdsync install-service                  write a systemd user unit for the daemon
   fdsync version                          print the version
 
@@ -100,6 +102,9 @@ func main() {
 	case "stop":
 		stop(os.Args[2:])
 		return
+	case "note", "notes":
+		note(os.Args[2:])
+		return
 	case "clip":
 		clip(os.Args[2:])
 		return
@@ -118,6 +123,10 @@ func main() {
 	case "help", "--help", "-h":
 		if len(os.Args) > 2 && os.Args[2] == "clip" {
 			_, _ = io.WriteString(os.Stdout, clipHelpText)
+			return
+		}
+		if len(os.Args) > 2 && (os.Args[2] == "note" || os.Args[2] == "notes") {
+			_, _ = io.WriteString(os.Stdout, noteHelpText)
 			return
 		}
 		if len(os.Args) > 2 && (os.Args[2] == "git" || os.Args[2] == "gh" || os.Args[2] == "repo") {

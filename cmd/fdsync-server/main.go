@@ -28,6 +28,7 @@ import (
 	"golang.org/x/term"
 
 	"fdsync/internal/logfile"
+	"fdsync/internal/notewin"
 	"fdsync/internal/server"
 	"fdsync/internal/update"
 )
@@ -230,7 +231,22 @@ func main() {
 		runErr = srv.Run(ctx)
 		close(done)
 	}()
+	// Sticky note windows load their page from the panel: start them once it answers.
+	stopNotes := make(chan func(), 1)
+	go func() {
+		for !alreadyRunning(cfg.PanelListen) {
+			select {
+			case <-done:
+				stopNotes <- func() {}
+				return
+			case <-time.After(300 * time.Millisecond):
+			}
+		}
+		stopNotes <- notewin.Start(srv, *dataDir, log)
+	}()
 	runUI(ctx, stop, srv, panelURL, auto, done, *noTray)
+	<-done
+	(<-stopNotes)()
 	<-done
 	if runErr != nil {
 		fatal(runErr)

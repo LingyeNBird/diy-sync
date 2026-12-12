@@ -9,6 +9,7 @@ import {
   Link2,
   ListFilter,
   Plug,
+  StickyNote,
   Trash2,
   Unplug,
 } from 'lucide-react'
@@ -30,6 +31,7 @@ const icons: Record<ActivityEvent['kind'], React.ElementType> = {
   pair: Link2,
   restore: ArchiveRestore,
   git: GitBranch,
+  note: StickyNote,
 }
 
 export function ActivityIcon({ event }: { event: ActivityEvent }) {

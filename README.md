@@ -30,6 +30,36 @@ pause, "pause all" for a while, a trash page (search, compare versions,
 restore), log files capped at 2 × 5 MB. On Windows the server runs in the
 background with a tray icon and can start at login.
 
+## Sticky notes
+
+The tray menu's "New sticky note" puts a note on the Windows desktop: a small
+borderless window, pinned on top unless you unpin it. A text note is edited
+right in it as plain text, or shown rendered as Markdown or HTML (the HTML
+runs in a sandbox without scripts). An image note holds one or more images
+(paste or drop them; the clipboard page's preview has "Add to sticky notes"),
+and a group holds several notes as tabs in one window. Every note has, top
+right: assign (clients may write it), the eye (hide it from clients), pin
+and close. Closing only hides a note; the panel's Sticky notes page (the
+tray's "Sticky note settings") shows them all, shows or hides them all,
+deletes them for good, and sets fonts, colours, defaults and what clients
+may do. Notes live in `notes/` in the data directory.
+
+The windows are WebView2 (Microsoft Edge WebView2 Runtime, part of Windows
+11 and current Windows 10) showing the panel's `note.html`; all share one
+WebView2 profile in `webview2/` in the data directory.
+
+```sh
+fdsync note list                         # notes and groups (no content)
+fdsync note get ID                       # read one (a group: all its notes; images saved to /tmp/fdsync-note)
+printf '%s' "$text" | fdsync note new --md --title "Steps" -
+fdsync note new --image a.png --image b.png
+fdsync note write --append ID "done"     # own notes and notes the user assigned
+fdsync note delete ID                    # own notes only
+```
+
+Like the clipboard, clients read notes only when asked; `fdsync help note`
+has a guide for AI assistants.
+
 ## Git and gh without a .git in the project
 
 `fdsync git` and `fdsync gh` keep a project's git data and the gh token out

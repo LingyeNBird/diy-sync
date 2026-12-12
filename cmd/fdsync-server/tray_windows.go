@@ -17,6 +17,7 @@ import (
 // trayText is the tray menu in the Windows display language (English or Chinese).
 type trayText struct {
 	open, openClip, captureClip, pauseAll, resume, untilResumed, autostart, quit string
+	newNote, noteSettings                                                        string
 	running, paused, pausedUntil, conflicts                                      string
 	minutes, hours                                                               string
 }
@@ -25,6 +26,7 @@ var trayEN = trayText{
 	open: "Open panel", openClip: "Open clipboard", captureClip: "Capture clipboard screenshots",
 	pauseAll: "Pause all", resume: "Resume now", untilResumed: "Until I resume",
 	autostart: "Start with Windows", quit: "Quit fdsync",
+	newNote: "New sticky note", noteSettings: "Sticky note settings",
 	running: "Running · %d of %d connections online", paused: "Paused", pausedUntil: "Paused until %s",
 	conflicts: "%d conflicts", minutes: "For %d minutes", hours: "For %d hours",
 }
@@ -33,6 +35,7 @@ var trayZH = trayText{
 	open: "打开面板", openClip: "打开剪贴板", captureClip: "自动记录剪贴板截图",
 	pauseAll: "全部暂停", resume: "立即恢复", untilResumed: "直到我手动恢复",
 	autostart: "开机时启动", quit: "退出 fdsync",
+	newNote: "新建便签", noteSettings: "便签设置",
 	running: "运行中 · %d/%d 个连接在线", paused: "已暂停", pausedUntil: "已暂停至 %s",
 	conflicts: "%d 个冲突", minutes: "%d 分钟", hours: "%d 小时",
 }
@@ -62,6 +65,9 @@ func runUI(_ context.Context, quit func(), srv *server.Server, panelURL string, 
 		open := systray.AddMenuItem(tx.open, "")
 		openClip := systray.AddMenuItem(tx.openClip, "")
 		captureClip := systray.AddMenuItemCheckbox(tx.captureClip, "", !srv.Status().ClipboardPaused)
+		systray.AddSeparator()
+		newNote := systray.AddMenuItem(tx.newNote, "")
+		noteSettings := systray.AddMenuItem(tx.noteSettings, "")
 		systray.AddSeparator()
 		pause := systray.AddMenuItem(tx.pauseAll, "")
 		durations := []int{10, 30, 60, 120}
@@ -132,6 +138,12 @@ func runUI(_ context.Context, quit func(), srv *server.Server, panelURL string, 
 					openBrowser(panelURL)
 				case <-openClip.ClickedCh:
 					openBrowser(strings.TrimRight(panelURL, "/") + "/clipboard")
+				case <-newNote.ClickedCh:
+					if err := srv.NewNote(); err != nil {
+						showError("fdsync", err.Error())
+					}
+				case <-noteSettings.ClickedCh:
+					openBrowser(strings.TrimRight(panelURL, "/") + "/notes")
 				case <-captureClip.ClickedCh:
 					wantCapture := !captureClip.Checked()
 					srv.SetClipboardPaused(!wantCapture)

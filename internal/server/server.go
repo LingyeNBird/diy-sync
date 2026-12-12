@@ -69,6 +69,7 @@ type Config struct {
 	PauseAll    bool            `json:"pauseAll,omitempty"`
 	PausedUntil time.Time       `json:"pausedUntil,omitzero"`
 	Clipboard   ClipboardConfig `json:"clipboard,omitzero"`
+	Notes       NotesConfig     `json:"notes,omitzero"` // sticky note settings
 	// PollSeconds is how often folders without a watcher are scanned
 	// (default 10).
 	PollSeconds *int `json:"pollSeconds,omitempty"`
@@ -112,6 +113,7 @@ type Server struct {
 	upgs    clientUpgrades // connections upgrading from the panel
 	clip    *clipboardStore
 	clipWin *winClipboardBridge
+	notes   *noteStore
 	cert    tls.Certificate
 	fp      string // certificate fingerprint, "" without TLS
 
@@ -154,6 +156,11 @@ func New(cfg Config, log *slog.Logger) (*Server, error) {
 	s.drops = newGitDrops()
 	s.clip = newClipboardStore(cfg.Clipboard)
 	s.clipWin = newWinClipboardBridge()
+	notesDir := ""
+	if cfg.DataDir != "" {
+		notesDir = filepath.Join(cfg.DataDir, "notes")
+	}
+	s.notes = openNoteStore(notesDir, log)
 	if !cfg.PlainHTTP && cfg.DataDir != "" {
 		if s.cert, s.fp, err = LoadOrCreateCert(cfg.DataDir); err != nil {
 			return nil, fmt.Errorf("certificate: %w", err)
@@ -335,6 +342,7 @@ func (s *Server) Run(ctx context.Context) error {
 		tlsOn = true
 	}
 	psrv := &http.Server{Handler: s.PanelHandler(), ReadHeaderTimeout: 10 * time.Second}
+	psrv.RegisterOnShutdown(s.notes.closeSubs) // event streams would hold the shutdown up
 	go func() {
 		<-ctx.Done()
 		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -497,6 +505,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET "+p+"/clipboard/{id}", s.handleClipboardImage)
 	mux.HandleFunc("POST "+p+"/clipboard", s.handleClipboardPush)
 	mux.HandleFunc("POST "+p+"/clipboard/text", s.handleClipboardPushText)
+	mux.HandleFunc("GET "+p+"/notes", s.handleNotes)
+	mux.HandleFunc("GET "+p+"/notes/{id}", s.handleNote)
+	mux.HandleFunc("GET "+p+"/notes/{id}/images/{img}", s.handleNoteImage)
+	mux.HandleFunc("POST "+p+"/notes", s.handleNoteCreate)
+	mux.HandleFunc("PATCH "+p+"/notes/{id}", s.handleNoteUpdate)
+	mux.HandleFunc("POST "+p+"/notes/{id}/images", s.handleNoteAddImage)
+	mux.HandleFunc("DELETE "+p+"/notes/{id}", s.handleNoteDelete)
 	authed := s.auth(mux)
 	// Pairing and token refresh are how a client gets credentials: no auth.
 	open := http.NewServeMux()

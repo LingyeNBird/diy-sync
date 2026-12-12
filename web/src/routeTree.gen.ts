@@ -20,6 +20,7 @@ import { Route as authSignInRouteImport } from './routes/(auth)/sign-in'
 import { Route as AuthenticatedTrashIndexRouteImport } from './routes/_authenticated/trash/index'
 import { Route as AuthenticatedSettingsIndexRouteImport } from './routes/_authenticated/settings/index'
 import { Route as AuthenticatedPairIndexRouteImport } from './routes/_authenticated/pair/index'
+import { Route as AuthenticatedNotesIndexRouteImport } from './routes/_authenticated/notes/index'
 import { Route as AuthenticatedFoldersIndexRouteImport } from './routes/_authenticated/folders/index'
 import { Route as AuthenticatedDocsIndexRouteImport } from './routes/_authenticated/docs/index'
 import { Route as AuthenticatedConnectionsIndexRouteImport } from './routes/_authenticated/connections/index'
@@ -83,6 +84,11 @@ const AuthenticatedSettingsIndexRoute =
 const AuthenticatedPairIndexRoute = AuthenticatedPairIndexRouteImport.update({
   id: '/pair/',
   path: '/pair/',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedNotesIndexRoute = AuthenticatedNotesIndexRouteImport.update({
+  id: '/notes/',
+  path: '/notes/',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedFoldersIndexRoute =
@@ -156,6 +162,7 @@ export interface FileRoutesByFullPath {
   '/connections/': typeof AuthenticatedConnectionsIndexRoute
   '/docs/': typeof AuthenticatedDocsIndexRoute
   '/folders/': typeof AuthenticatedFoldersIndexRoute
+  '/notes/': typeof AuthenticatedNotesIndexRoute
   '/pair/': typeof AuthenticatedPairIndexRoute
   '/settings/': typeof AuthenticatedSettingsIndexRoute
   '/trash/': typeof AuthenticatedTrashIndexRoute
@@ -177,6 +184,7 @@ export interface FileRoutesByTo {
   '/connections': typeof AuthenticatedConnectionsIndexRoute
   '/docs': typeof AuthenticatedDocsIndexRoute
   '/folders': typeof AuthenticatedFoldersIndexRoute
+  '/notes': typeof AuthenticatedNotesIndexRoute
   '/pair': typeof AuthenticatedPairIndexRoute
   '/settings': typeof AuthenticatedSettingsIndexRoute
   '/trash': typeof AuthenticatedTrashIndexRoute
@@ -200,6 +208,7 @@ export interface FileRoutesById {
   '/_authenticated/connections/': typeof AuthenticatedConnectionsIndexRoute
   '/_authenticated/docs/': typeof AuthenticatedDocsIndexRoute
   '/_authenticated/folders/': typeof AuthenticatedFoldersIndexRoute
+  '/_authenticated/notes/': typeof AuthenticatedNotesIndexRoute
   '/_authenticated/pair/': typeof AuthenticatedPairIndexRoute
   '/_authenticated/settings/': typeof AuthenticatedSettingsIndexRoute
   '/_authenticated/trash/': typeof AuthenticatedTrashIndexRoute
@@ -223,6 +232,7 @@ export interface FileRouteTypes {
     | '/connections/'
     | '/docs/'
     | '/folders/'
+    | '/notes/'
     | '/pair/'
     | '/settings/'
     | '/trash/'
@@ -244,6 +254,7 @@ export interface FileRouteTypes {
     | '/connections'
     | '/docs'
     | '/folders'
+    | '/notes'
     | '/pair'
     | '/settings'
     | '/trash'
@@ -266,6 +277,7 @@ export interface FileRouteTypes {
     | '/_authenticated/connections/'
     | '/_authenticated/docs/'
     | '/_authenticated/folders/'
+    | '/_authenticated/notes/'
     | '/_authenticated/pair/'
     | '/_authenticated/settings/'
     | '/_authenticated/trash/'
@@ -360,6 +372,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedPairIndexRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/notes/': {
+      id: '/_authenticated/notes/'
+      path: '/notes'
+      fullPath: '/notes/'
+      preLoaderRoute: typeof AuthenticatedNotesIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/folders/': {
       id: '/_authenticated/folders/'
       path: '/folders'
@@ -437,6 +456,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedConnectionsIndexRoute: typeof AuthenticatedConnectionsIndexRoute
   AuthenticatedDocsIndexRoute: typeof AuthenticatedDocsIndexRoute
   AuthenticatedFoldersIndexRoute: typeof AuthenticatedFoldersIndexRoute
+  AuthenticatedNotesIndexRoute: typeof AuthenticatedNotesIndexRoute
   AuthenticatedPairIndexRoute: typeof AuthenticatedPairIndexRoute
   AuthenticatedSettingsIndexRoute: typeof AuthenticatedSettingsIndexRoute
   AuthenticatedTrashIndexRoute: typeof AuthenticatedTrashIndexRoute
@@ -454,6 +474,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedConnectionsIndexRoute: AuthenticatedConnectionsIndexRoute,
   AuthenticatedDocsIndexRoute: AuthenticatedDocsIndexRoute,
   AuthenticatedFoldersIndexRoute: AuthenticatedFoldersIndexRoute,
+  AuthenticatedNotesIndexRoute: AuthenticatedNotesIndexRoute,
   AuthenticatedPairIndexRoute: AuthenticatedPairIndexRoute,
   AuthenticatedSettingsIndexRoute: AuthenticatedSettingsIndexRoute,
   AuthenticatedTrashIndexRoute: AuthenticatedTrashIndexRoute,

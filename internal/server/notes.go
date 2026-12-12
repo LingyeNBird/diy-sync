@@ -1,0 +1,863 @@
+package server
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"image"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"fdsync/internal/notes"
+	"fdsync/internal/protocol"
+)
+
+// Sticky notes: notes and groups of notes shown as small windows on the
+// Windows desktop (internal/notewin), edited there and managed in the panel.
+// Clients read them on request and create or write their own and the ones
+// the user assigned. Kept in notes/notes.json (+ notes/images/*.png).
+
+const (
+	maxNotes          = 1000
+	maxNoteTextBytes  = 1 << 20
+	maxNoteImages     = 30
+	maxNoteImageBytes = maxClipboardImageBytes
+	maxNoteTitleRunes = 200
+	notePreviewRunes  = 160
+)
+
+var (
+	errNoteNotFound  = errors.New("no such note")
+	errNoteForbidden = errors.New("this note is not yours and not assigned to clients")
+	errNoteConflict  = errors.New("the note changed in the meantime")
+)
+
+// noteColors are the window backgrounds (light, dark) shown until a note's
+// page has loaded; the page uses the same palette (web/src/note).
+var noteColors = map[string][2]string{
+	"yellow": {"#fff6bf", "#3b3720"},
+	"green":  {"#dcf3d2", "#243425"},
+	"blue":   {"#d7eafc", "#1f2f3f"},
+	"pink":   {"#fbdcea", "#3b2430"},
+	"purple": {"#e8dffa", "#2e2640"},
+	"gray":   {"#ececec", "#2b2b2b"},
+}
+
+// NotesConfig is the note settings in config.json (zero values = defaults).
+type NotesConfig struct {
+	FontFamily    string  `json:"fontFamily,omitempty"`
+	MonoFamily    string  `json:"monoFamily,omitempty"`
+	FontSize      int     `json:"fontSize,omitempty"`
+	LineHeight    float64 `json:"lineHeight,omitempty"`
+	Theme         string  `json:"theme,omitempty"` // system | light | dark
+	Color         string  `json:"color,omitempty"`
+	View          string  `json:"view,omitempty"`
+	Width         int     `json:"width,omitempty"`  // DIPs
+	Height        int     `json:"height,omitempty"` // DIPs
+	NotOnTop      bool    `json:"notOnTop,omitempty"`
+	NoClientRead  bool    `json:"noClientRead,omitempty"`
+	NoClientWrite bool    `json:"noClientWrite,omitempty"`
+}
+
+// NoteSettings is NotesConfig as the panel sees it, defaults filled in.
+type NoteSettings struct {
+	FontFamily  string  `json:"fontFamily"`
+	MonoFamily  string  `json:"monoFamily"`
+	FontSize    int     `json:"fontSize"`
+	LineHeight  float64 `json:"lineHeight"`
+	Theme       string  `json:"theme"`
+	Color       string  `json:"color"`
+	View        string  `json:"view"`
+	Width       int     `json:"width"`
+	Height      int     `json:"height"`
+	Topmost     bool    `json:"topmost"`     // new notes stay on top
+	ClientRead  bool    `json:"clientRead"`  // clients may list and read notes
+	ClientWrite bool    `json:"clientWrite"` // clients may create notes and write theirs and assigned ones
+}
+
+func (c NotesConfig) settings() NoteSettings {
+	s := NoteSettings{
+		FontFamily: c.FontFamily, MonoFamily: c.MonoFamily, FontSize: c.FontSize, LineHeight: c.LineHeight,
+		Theme: c.Theme, Color: c.Color, View: c.View, Width: c.Width, Height: c.Height,
+		Topmost: !c.NotOnTop, ClientRead: !c.NoClientRead, ClientWrite: !c.NoClientWrite,
+	}
+	if s.FontSize == 0 {
+		s.FontSize = 14
+	}
+	if s.LineHeight == 0 {
+		s.LineHeight = 1.5
+	}
+	if s.Theme == "" {
+		s.Theme = "system"
+	}
+	if s.Color == "" {
+		s.Color = "yellow"
+	}
+	if s.View == "" {
+		s.View = protocol.NoteViewPlain
+	}
+	if s.Width == 0 {
+		s.Width = 320
+	}
+	if s.Height == 0 {
+		s.Height = 300
+	}
+	return s
+}
+
+func validNoteView(v string) bool {
+	return v == protocol.NoteViewPlain || v == protocol.NoteViewMarkdown || v == protocol.NoteViewHTML
+}
+
+// cleanFont keeps a CSS font-family list harmless: it ends up in style sheets.
+func cleanFont(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if r < 0x20 || strings.ContainsRune(";{}<>\\@", r) {
+			return -1
+		}
+		return r
+	}, s)
+	s = strings.TrimSpace(s)
+	if utf8.RuneCountInString(s) > 200 {
+		s = string([]rune(s)[:200])
+	}
+	return s
+}
+
+func (s NoteSettings) config() (NotesConfig, error) {
+	if s.Theme != "system" && s.Theme != "light" && s.Theme != "dark" {
+		return NotesConfig{}, fmt.Errorf("theme %q: want system, light or dark", s.Theme)
+	}
+	if _, ok := noteColors[s.Color]; !ok {
+		return NotesConfig{}, fmt.Errorf("unknown color %q", s.Color)
+	}
+	if !validNoteView(s.View) {
+		return NotesConfig{}, fmt.Errorf("view %q: want plain, markdown or html", s.View)
+	}
+	c := NotesConfig{
+		FontFamily: cleanFont(s.FontFamily), MonoFamily: cleanFont(s.MonoFamily),
+		FontSize: clampInt(s.FontSize, 10, 32), Theme: s.Theme, Color: s.Color, View: s.View,
+		Width: clampInt(s.Width, 160, 1600), Height: clampInt(s.Height, 120, 1600),
+		LineHeight: min(max(s.LineHeight, 1), 2.5),
+		NotOnTop:   !s.Topmost, NoClientRead: !s.ClientRead, NoClientWrite: !s.ClientWrite,
+	}
+	if c.Theme == "system" {
+		c.Theme = ""
+	}
+	return c, nil
+}
+
+// noteRec is a note as stored, with its window.
+type noteRec struct {
+	protocol.Note
+	Open    bool         `json:"open,omitempty"` // the window is shown (top-level notes)
+	Topmost bool         `json:"topmost,omitempty"`
+	Color   string       `json:"color,omitempty"`
+	Bounds  notes.Bounds `json:"bounds,omitzero"`
+}
+
+func (r *noteRec) clone() noteRec {
+	c := *r
+	c.Children = slices.Clone(r.Children)
+	c.Images = slices.Clone(r.Images)
+	c.Items = nil
+	return c
+}
+
+func (r *noteRec) touch() {
+	r.Rev++
+	r.Updated = time.Now().UTC()
+	r.Size = len(r.Text)
+	for _, im := range r.Images {
+		r.Size += im.Size
+	}
+}
+
+// noteEvent tells the panel and note windows which notes changed. Editor is
+// the window or page that made the change, so it can ignore its own echo.
+type noteEvent struct {
+	IDs    []string `json:"ids"`
+	Editor string   `json:"editor,omitempty"`
+}
+
+// noteChange is a change from the panel or a note window.
+type noteChange struct {
+	protocol.NoteUpdate
+	Private  *bool   `json:"private,omitempty"`
+	Assigned *bool   `json:"assigned,omitempty"`
+	Open     *bool   `json:"open,omitempty"`
+	Topmost  *bool   `json:"topmost,omitempty"`
+	Color    *string `json:"color,omitempty"`
+	Focus    bool    `json:"focus,omitempty"` // bring the window to the front
+}
+
+// notePNG is a checked image, stored as PNG.
+type notePNG struct {
+	png  []byte
+	w, h int
+}
+
+// decodeNoteImage accepts PNG, JPEG or GIF and returns it as PNG.
+func decodeNoteImage(raw []byte) (notePNG, error) {
+	if len(raw) == 0 {
+		return notePNG{}, errors.New("empty image")
+	}
+	if len(raw) > maxNoteImageBytes {
+		return notePNG{}, fmt.Errorf("image exceeds %d MB", maxNoteImageBytes>>20)
+	}
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(raw))
+	if err != nil {
+		return notePNG{}, fmt.Errorf("unsupported or invalid image: %w", err)
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > maxClipboardPixels {
+		return notePNG{}, errors.New("image dimensions out of range")
+	}
+	if format == "png" {
+		return notePNG{png: append([]byte(nil), raw...), w: cfg.Width, h: cfg.Height}, nil
+	}
+	img, _, err := image.Decode(bytes.NewReader(raw))
+	if err != nil {
+		return notePNG{}, fmt.Errorf("decode image: %w", err)
+	}
+	b, err := encodePNG(img, false)
+	if err != nil {
+		return notePNG{}, err
+	}
+	return notePNG{png: b, w: cfg.Width, h: cfg.Height}, nil
+}
+
+// noteCheck decides whether a change is allowed (clients); nil = the panel.
+type noteCheck func(rec, parent *noteRec) error
+
+type noteStore struct {
+	mu     sync.Mutex
+	dir    string // "" = in memory only
+	log    *slog.Logger
+	seq    uint64
+	notes  map[string]*noteRec
+	order  []string          // creation order
+	mem    map[string][]byte // images when dir == ""
+	focus  map[string]uint64
+	fseq   uint64
+	subs   map[chan noteEvent]struct{}
+	hosts  map[chan struct{}]struct{}
+	tokens map[string]time.Time // one-time window sign-in tickets
+}
+
+type noteFile struct {
+	Seq   uint64     `json:"seq"`
+	Notes []*noteRec `json:"notes"`
+}
+
+func openNoteStore(dir string, log *slog.Logger) *noteStore {
+	n := &noteStore{dir: dir, log: log, notes: map[string]*noteRec{}, mem: map[string][]byte{},
+		focus: map[string]uint64{}, subs: map[chan noteEvent]struct{}{}, hosts: map[chan struct{}]struct{}{},
+		tokens: map[string]time.Time{}}
+	if dir == "" {
+		return n
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "images"), 0o700); err != nil {
+		log.Error("notes folder", "err", err)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "notes.json"))
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			log.Error("read notes", "err", err)
+		}
+		return n
+	}
+	var f noteFile
+	if err := json.Unmarshal(b, &f); err != nil {
+		log.Error("read notes", "err", err)
+		_ = os.Rename(filepath.Join(dir, "notes.json"), filepath.Join(dir, "notes.json.bad"))
+		return n
+	}
+	n.seq = f.Seq
+	for _, r := range f.Notes {
+		if r == nil || r.ID == "" || n.notes[r.ID] != nil {
+			continue
+		}
+		n.notes[r.ID] = r
+		n.order = append(n.order, r.ID)
+	}
+	return n
+}
+
+func (n *noteStore) saveLocked() {
+	if n.dir == "" {
+		return
+	}
+	f := noteFile{Seq: n.seq, Notes: make([]*noteRec, 0, len(n.order))}
+	for _, id := range n.order {
+		f.Notes = append(f.Notes, n.notes[id])
+	}
+	b, err := json.MarshalIndent(f, "", " ")
+	if err == nil {
+		p := filepath.Join(n.dir, "notes.json")
+		if err = os.WriteFile(p+".tmp", b, 0o600); err == nil {
+			err = os.Rename(p+".tmp", p)
+		}
+	}
+	if err != nil {
+		n.log.Error("save notes", "err", err)
+	}
+}
+
+func (n *noteStore) nextID(prefix string) string {
+	n.seq++
+	return prefix + strconv.FormatUint(n.seq, 10)
+}
+
+// notifyLocked tells subscribers that notes changed.
+func (n *noteStore) notifyLocked(editor string, ids ...string) {
+	ev := noteEvent{IDs: ids, Editor: editor}
+	for ch := range n.subs {
+		select {
+		case ch <- ev:
+		default: // a slow page: it refetches on the next event anyway
+		}
+	}
+	for ch := range n.hosts {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func (n *noteStore) subscribe() (chan noteEvent, func()) {
+	ch := make(chan noteEvent, 64)
+	n.mu.Lock()
+	n.subs[ch] = struct{}{}
+	n.mu.Unlock()
+	return ch, func() {
+		n.mu.Lock()
+		if _, ok := n.subs[ch]; ok {
+			delete(n.subs, ch)
+			close(ch)
+		}
+		n.mu.Unlock()
+	}
+}
+
+// closeSubs ends every event stream (the panel is shutting down).
+func (n *noteStore) closeSubs() {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for ch := range n.subs {
+		close(ch)
+		delete(n.subs, ch)
+	}
+}
+
+func (n *noteStore) subscribeHost() (chan struct{}, func()) {
+	ch := make(chan struct{}, 1)
+	n.mu.Lock()
+	n.hosts[ch] = struct{}{}
+	n.mu.Unlock()
+	return ch, func() {
+		n.mu.Lock()
+		delete(n.hosts, ch)
+		n.mu.Unlock()
+	}
+}
+
+func (n *noteStore) parentOf(r *noteRec) *noteRec {
+	if r.Parent == "" {
+		return nil
+	}
+	return n.notes[r.Parent]
+}
+
+func (n *noteStore) get(id string) (noteRec, bool) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	r := n.notes[id]
+	if r == nil {
+		return noteRec{}, false
+	}
+	return r.clone(), true
+}
+
+// getWith returns a note and, for a group, its notes in tab order.
+func (n *noteStore) getWith(id string) (noteRec, []noteRec, bool) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	r := n.notes[id]
+	if r == nil {
+		return noteRec{}, nil, false
+	}
+	var kids []noteRec
+	for _, c := range r.Children {
+		if k := n.notes[c]; k != nil {
+			kids = append(kids, k.clone())
+		}
+	}
+	return r.clone(), kids, true
+}
+
+// list returns all notes, newest change first.
+func (n *noteStore) list() []noteRec {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	out := make([]noteRec, 0, len(n.order))
+	for _, id := range n.order {
+		out = append(out, n.notes[id].clone())
+	}
+	slices.SortStableFunc(out, func(a, b noteRec) int { return b.Updated.Compare(a.Updated) })
+	return out
+}
+
+func trimTitle(s string) string {
+	s = strings.TrimSpace(strings.ReplaceAll(s, "\n", " "))
+	if utf8.RuneCountInString(s) > maxNoteTitleRunes {
+		s = string([]rune(s)[:maxNoteTitleRunes])
+	}
+	return s
+}
+
+// create makes a note. check (clients) vets the group it goes into.
+func (n *noteStore) create(origin string, c protocol.NoteCreate, imgs []notePNG, set NoteSettings, check noteCheck, editor string) (noteRec, error) {
+	kind := c.Kind
+	if kind == "" {
+		kind = protocol.NoteText
+		if len(imgs) > 0 {
+			kind = protocol.NoteImages
+		}
+	}
+	switch kind {
+	case protocol.NoteText, protocol.NoteImages, protocol.NoteGroup:
+	default:
+		return noteRec{}, fmt.Errorf("kind %q: want text, images or group", kind)
+	}
+	if kind != protocol.NoteImages && len(imgs) > 0 {
+		return noteRec{}, errors.New("a note holds either text or images")
+	}
+	if kind != protocol.NoteText && c.Text != "" {
+		return noteRec{}, errors.New("only a text note has text")
+	}
+	if len(c.Text) > maxNoteTextBytes {
+		return noteRec{}, fmt.Errorf("text exceeds %d KB", maxNoteTextBytes>>10)
+	}
+	if len(imgs) > maxNoteImages {
+		return noteRec{}, fmt.Errorf("at most %d images per note", maxNoteImages)
+	}
+	view := c.View
+	if view == "" {
+		view = set.View
+	}
+	if kind == protocol.NoteText && !validNoteView(view) {
+		return noteRec{}, fmt.Errorf("view %q: want plain, markdown or html", view)
+	}
+	if kind != protocol.NoteText {
+		view = ""
+	}
+
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if len(n.notes) >= maxNotes {
+		return noteRec{}, fmt.Errorf("at most %d notes", maxNotes)
+	}
+	var parent *noteRec
+	if c.Parent != "" {
+		parent = n.notes[c.Parent]
+		if parent == nil {
+			return noteRec{}, errNoteNotFound
+		}
+		if parent.Kind != protocol.NoteGroup {
+			return noteRec{}, errors.New("notes can only be added to a group")
+		}
+		if kind == protocol.NoteGroup {
+			return noteRec{}, errors.New("a group can't be in a group")
+		}
+		if check != nil {
+			if err := check(parent, nil); err != nil {
+				return noteRec{}, err
+			}
+		}
+	}
+	now := time.Now().UTC()
+	r := &noteRec{Note: protocol.Note{ID: n.nextID("n"), Kind: kind, Title: trimTitle(c.Title), View: view, Text: c.Text,
+		Parent: c.Parent, Origin: origin, Created: now}, Open: true, Topmost: set.Topmost, Color: set.Color}
+	for _, im := range imgs {
+		ni, err := n.storeImageLocked(im)
+		if err != nil {
+			n.dropImagesLocked(r.Images)
+			return noteRec{}, err
+		}
+		r.Images = append(r.Images, ni)
+	}
+	r.touch()
+	n.notes[r.ID] = r
+	n.order = append(n.order, r.ID)
+	ids := []string{r.ID}
+	if parent != nil {
+		parent.Children = append(parent.Children, r.ID)
+		parent.touch()
+		ids = append(ids, parent.ID)
+	} else {
+		n.fseq++
+		n.focus[r.ID] = n.fseq
+	}
+	n.saveLocked()
+	n.notifyLocked(editor, ids...)
+	return r.clone(), nil
+}
+
+func (n *noteStore) storeImageLocked(im notePNG) (protocol.NoteImage, error) {
+	ni := protocol.NoteImage{ID: n.nextID("i"), Width: im.w, Height: im.h, Size: len(im.png)}
+	if n.dir == "" {
+		n.mem[ni.ID] = im.png
+		return ni, nil
+	}
+	if err := os.WriteFile(filepath.Join(n.dir, "images", ni.ID+".png"), im.png, 0o600); err != nil {
+		return ni, err
+	}
+	return ni, nil
+}
+
+func (n *noteStore) dropImagesLocked(imgs []protocol.NoteImage) {
+	for _, im := range imgs {
+		delete(n.mem, im.ID)
+		if n.dir != "" {
+			_ = os.Remove(filepath.Join(n.dir, "images", im.ID+".png"))
+		}
+	}
+}
+
+// image returns one image of a note (PNG).
+func (n *noteStore) image(id, img string) ([]byte, error) {
+	n.mu.Lock()
+	r := n.notes[id]
+	ok := r != nil && slices.ContainsFunc(r.Images, func(im protocol.NoteImage) bool { return im.ID == img })
+	b := n.mem[img]
+	n.mu.Unlock()
+	if !ok {
+		return nil, errNoteNotFound
+	}
+	if n.dir == "" {
+		return b, nil
+	}
+	return os.ReadFile(filepath.Join(n.dir, "images", img+".png"))
+}
+
+// update changes a note. check (clients) decides whether that's allowed.
+func (n *noteStore) update(id string, ch noteChange, check noteCheck, editor string) (noteRec, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	r := n.notes[id]
+	if r == nil {
+		return noteRec{}, errNoteNotFound
+	}
+	if check != nil {
+		if err := check(r, n.parentOf(r)); err != nil {
+			return noteRec{}, err
+		}
+	}
+	if ch.Rev != 0 && ch.Rev != r.Rev {
+		return noteRec{}, errNoteConflict
+	}
+	// Validate everything before changing anything.
+	text := r.Text
+	if ch.Text != nil {
+		text = *ch.Text
+	}
+	if ch.Append != nil && *ch.Append != "" {
+		if text != "" && !strings.HasSuffix(text, "\n") {
+			text += "\n"
+		}
+		text += *ch.Append
+	}
+	textChanged := text != r.Text
+	if textChanged {
+		if r.Kind == protocol.NoteGroup || (r.Kind == protocol.NoteImages && len(r.Images) > 0) {
+			return noteRec{}, errors.New("only a text note has text")
+		}
+		if len(text) > maxNoteTextBytes {
+			return noteRec{}, fmt.Errorf("text exceeds %d KB", maxNoteTextBytes>>10)
+		}
+	}
+	if ch.View != nil && *ch.View != r.View {
+		if r.Kind != protocol.NoteText || !validNoteView(*ch.View) {
+			return noteRec{}, errors.New("view: want plain, markdown or html, for a text note")
+		}
+	}
+	if ch.Color != nil {
+		if _, ok := noteColors[*ch.Color]; !ok {
+			return noteRec{}, fmt.Errorf("unknown color %q", *ch.Color)
+		}
+	}
+
+	content := false
+	if ch.Title != nil && trimTitle(*ch.Title) != r.Title {
+		r.Title = trimTitle(*ch.Title)
+		content = true
+	}
+	if textChanged {
+		if r.Kind == protocol.NoteImages { // an empty image note becomes a text note
+			r.Kind, r.Images = protocol.NoteText, nil
+			if r.View == "" {
+				r.View = protocol.NoteViewPlain
+			}
+		}
+		r.Text = text
+		content = true
+	}
+	if ch.View != nil && *ch.View != r.View {
+		r.View = *ch.View
+		content = true
+	}
+	if ch.Private != nil {
+		r.Private = *ch.Private
+	}
+	if ch.Assigned != nil {
+		r.Assigned = *ch.Assigned
+	}
+	if ch.Open != nil {
+		r.Open = *ch.Open
+	}
+	if ch.Topmost != nil {
+		r.Topmost = *ch.Topmost
+	}
+	if ch.Color != nil {
+		r.Color = *ch.Color
+	}
+	if ch.Focus || (ch.Open != nil && *ch.Open) {
+		n.fseq++
+		n.focus[r.ID] = n.fseq
+	}
+	if content {
+		r.touch()
+	}
+	n.saveLocked()
+	n.notifyLocked(editor, r.ID)
+	return r.clone(), nil
+}
+
+// addImages appends images; an empty text note becomes an image note.
+func (n *noteStore) addImages(id string, imgs []notePNG, check noteCheck, editor string) (noteRec, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	r := n.notes[id]
+	if r == nil {
+		return noteRec{}, errNoteNotFound
+	}
+	if check != nil {
+		if err := check(r, n.parentOf(r)); err != nil {
+			return noteRec{}, err
+		}
+	}
+	switch {
+	case r.Kind == protocol.NoteGroup:
+		return noteRec{}, errors.New("a group has no images of its own")
+	case r.Kind == protocol.NoteText && r.Text != "":
+		return noteRec{}, errors.New("a note holds either text or images")
+	case len(r.Images)+len(imgs) > maxNoteImages:
+		return noteRec{}, fmt.Errorf("at most %d images per note", maxNoteImages)
+	}
+	var added []protocol.NoteImage
+	for _, im := range imgs {
+		ni, err := n.storeImageLocked(im)
+		if err != nil {
+			n.dropImagesLocked(added)
+			return noteRec{}, err
+		}
+		added = append(added, ni)
+	}
+	r.Kind, r.View = protocol.NoteImages, ""
+	r.Images = append(r.Images, added...)
+	r.touch()
+	n.saveLocked()
+	n.notifyLocked(editor, r.ID)
+	return r.clone(), nil
+}
+
+// deleteImage removes one image; without images left the note becomes an
+// empty text note.
+func (n *noteStore) deleteImage(id, img string, check noteCheck, editor string) (noteRec, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	r := n.notes[id]
+	if r == nil {
+		return noteRec{}, errNoteNotFound
+	}
+	if check != nil {
+		if err := check(r, n.parentOf(r)); err != nil {
+			return noteRec{}, err
+		}
+	}
+	i := slices.IndexFunc(r.Images, func(im protocol.NoteImage) bool { return im.ID == img })
+	if i < 0 {
+		return noteRec{}, errNoteNotFound
+	}
+	n.dropImagesLocked(r.Images[i : i+1])
+	r.Images = slices.Delete(r.Images, i, i+1)
+	if len(r.Images) == 0 {
+		r.Kind, r.View, r.Images = protocol.NoteText, protocol.NoteViewPlain, nil
+	}
+	r.touch()
+	n.saveLocked()
+	n.notifyLocked(editor, r.ID)
+	return r.clone(), nil
+}
+
+// remove deletes a note for good; a group goes with its notes.
+func (n *noteStore) remove(id string, check noteCheck, editor string) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	r := n.notes[id]
+	if r == nil {
+		return errNoteNotFound
+	}
+	if check != nil {
+		if err := check(r, n.parentOf(r)); err != nil {
+			return err
+		}
+	}
+	ids := append([]string{id}, r.Children...)
+	if p := n.parentOf(r); p != nil {
+		p.Children = slices.DeleteFunc(p.Children, func(c string) bool { return c == id })
+		p.touch()
+		ids = append(ids, p.ID)
+	}
+	for _, d := range append([]string{id}, r.Children...) {
+		if x := n.notes[d]; x != nil {
+			n.dropImagesLocked(x.Images)
+		}
+		delete(n.notes, d)
+		delete(n.focus, d)
+	}
+	n.order = slices.DeleteFunc(n.order, func(o string) bool { return n.notes[o] == nil })
+	n.saveLocked()
+	n.notifyLocked(editor, ids...)
+	return nil
+}
+
+// move puts a note into a group at index (< 0: at the end), or, with
+// parent "", out of its group onto the desktop.
+func (n *noteStore) move(id, parent string, index int, editor string) (noteRec, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	r := n.notes[id]
+	if r == nil {
+		return noteRec{}, errNoteNotFound
+	}
+	var to *noteRec
+	if parent != "" {
+		if to = n.notes[parent]; to == nil {
+			return noteRec{}, errNoteNotFound
+		}
+		if to.Kind != protocol.NoteGroup {
+			return noteRec{}, errors.New("notes can only be added to a group")
+		}
+		if r.Kind == protocol.NoteGroup {
+			return noteRec{}, errors.New("a group can't be in a group")
+		}
+	}
+	ids := []string{id}
+	if from := n.parentOf(r); from != nil {
+		from.Children = slices.DeleteFunc(from.Children, func(c string) bool { return c == id })
+		from.touch()
+		ids = append(ids, from.ID)
+	}
+	r.Parent = parent
+	if to != nil {
+		if index < 0 || index > len(to.Children) {
+			index = len(to.Children)
+		}
+		to.Children = slices.Insert(to.Children, index, id)
+		to.touch()
+		ids = append(ids, to.ID)
+	} else {
+		r.Open = true
+		n.fseq++
+		n.focus[id] = n.fseq
+	}
+	r.touch()
+	n.saveLocked()
+	n.notifyLocked(editor, ids...)
+	return r.clone(), nil
+}
+
+// setAllOpen shows or hides every window.
+func (n *noteStore) setAllOpen(open bool) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	var ids []string
+	for _, id := range n.order {
+		r := n.notes[id]
+		if r.Parent == "" && r.Open != open {
+			r.Open = open
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	n.saveLocked()
+	n.notifyLocked("", ids...)
+}
+
+func (n *noteStore) setBounds(id string, b notes.Bounds) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if r := n.notes[id]; r != nil && r.Bounds != b {
+		r.Bounds = b
+		n.saveLocked()
+	}
+}
+
+// windows lists the note windows that should be on the screen.
+func (n *noteStore) windows(dark bool) []notes.Window {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	var out []notes.Window
+	for _, id := range n.order {
+		r := n.notes[id]
+		if r.Parent != "" || !r.Open {
+			continue
+		}
+		c := noteColors[r.Color]
+		if c[0] == "" {
+			c = noteColors["yellow"]
+		}
+		bg := c[0]
+		if dark {
+			bg = c[1]
+		}
+		out = append(out, notes.Window{ID: id, Topmost: r.Topmost, Bounds: r.Bounds, Color: bg, Focus: n.focus[id]})
+	}
+	return out
+}
+
+// ticket returns a one-time sign-in ticket for a note window.
+func (n *noteStore) ticket() string {
+	t := RandomToken()
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	now := time.Now()
+	for k, exp := range n.tokens {
+		if now.After(exp) {
+			delete(n.tokens, k)
+		}
+	}
+	n.tokens[t] = now.Add(2 * time.Minute)
+	return t
+}
+
+// redeem uses up a ticket.
+func (n *noteStore) redeem(t string) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	exp, ok := n.tokens[t]
+	delete(n.tokens, t)
+	return ok && time.Now().Before(exp)
+}
