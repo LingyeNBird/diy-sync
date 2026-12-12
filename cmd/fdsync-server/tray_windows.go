@@ -143,7 +143,7 @@ func runUI(_ context.Context, quit func(), srv *server.Server, panelURL string, 
 						showError("fdsync", err.Error())
 					}
 				case <-noteSettings.ClickedCh:
-					openBrowser(strings.TrimRight(panelURL, "/") + "/notes")
+					openBrowser(strings.TrimRight(panelURL, "/") + "/notes?tab=settings")
 				case <-captureClip.ClickedCh:
 					wantCapture := !captureClip.Checked()
 					srv.SetClipboardPaused(!wantCapture)

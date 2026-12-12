@@ -1,14 +1,16 @@
-// Sticky notes in the panel: every note (also the closed ones), show or hide
-// them all, delete for good, groups, and the note settings. The tray's
-// "Sticky note settings" opens this page.
+// Sticky notes in the panel: every note (also the hidden ones) in one tab,
+// the note settings in another (the tray's "Sticky note settings" opens it).
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from '@tanstack/react-router'
 import { tx } from '@/i18n'
 import {
+  Check,
   Crosshair,
+  Ellipsis,
   Eye,
   EyeOff,
-  FolderOpen,
+  FolderInput,
   Image,
   Layers,
   Pin,
@@ -36,14 +38,19 @@ import {
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardFooter } from '@/components/ui/card'
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -54,10 +61,21 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { PageShell } from '@/components/page-shell'
 
 type NoteList = { notes: Note[]; settings: NoteSettings }
+
+export type NotesTab = 'notes' | 'settings'
 
 const notesKey = ['notes']
 
@@ -82,9 +100,10 @@ const commonFonts = [
   'Courier New',
 ]
 
-export function Notes() {
+export function Notes({ tab = 'notes' }: { tab?: NotesTab }) {
   const { t } = useTranslation()
   const qc = useQueryClient()
+  const navigate = useNavigate()
   const list = useQuery({
     queryKey: notesKey,
     queryFn: () => noteApi<NoteList>('GET', '/api/notes'),
@@ -117,7 +136,7 @@ export function Notes() {
   return (
     <PageShell
       title={t('notes.title')}
-      description={t('notes.description')}
+      breadcrumb={`${t('nav.sync')} / ${t('nav.notes')}`}
       actions={
         <>
           <Button
@@ -156,57 +175,93 @@ export function Notes() {
         </>
       }
     >
-      <Card>
-        <CardHeader>
-          <CardTitle>{t('notes.allNotes')}</CardTitle>
-          <CardDescription>{t('notes.allNotesDesc')}</CardDescription>
-        </CardHeader>
-        <CardContent className='px-0'>
+      <Tabs
+        value={tab}
+        onValueChange={(v) =>
+          void navigate({
+            to: '/notes',
+            search: v === 'settings' ? { tab: 'settings' } : {},
+            replace: true,
+          })
+        }
+        className='gap-4'
+      >
+        <TabsList>
+          <TabsTrigger value='notes'>
+            {t('notes.tabNotes')}
+            {notes.length > 0 && (
+              <Badge variant='secondary' className='ms-1 h-5 px-1.5'>
+                {notes.length}
+              </Badge>
+            )}
+          </TabsTrigger>
+          <TabsTrigger value='settings'>{t('notes.tabSettings')}</TabsTrigger>
+        </TabsList>
+        <TabsContent value='notes'>
           {list.isLoading ? null : top.length === 0 ? (
-            <div className='flex flex-col items-center gap-2 py-10 text-sm text-muted-foreground'>
-              <StickyNote className='size-8 opacity-40' />
-              {t('notes.none')}
-            </div>
+            <Card>
+              <CardContent className='flex flex-col items-center gap-2 py-10 text-sm text-muted-foreground'>
+                <StickyNote className='size-8 opacity-40' />
+                {t('notes.none')}
+              </CardContent>
+            </Card>
           ) : (
-            <ul className='divide-y'>
-              {top.map((n) => (
-                <li key={n.id}>
-                  <NoteRow
-                    note={n}
-                    groups={groups}
-                    onPatch={patch}
-                    onRun={run}
-                    onDelete={setDeleting}
-                  />
-                  {n.kind === 'group' &&
-                    (n.children ?? [])
-                      .map((c) => byId.get(c))
-                      .filter((c): c is Note => !!c)
-                      .map((c) => (
-                        <NoteRow
-                          key={c.id}
-                          note={c}
-                          groups={groups}
-                          child
-                          onPatch={patch}
-                          onRun={run}
-                          onDelete={setDeleting}
-                        />
-                      ))}
-                </li>
-              ))}
-            </ul>
+            <div className='overflow-hidden rounded-lg border bg-card'>
+              <Table>
+                <TableHeader>
+                  <TableRow className='bg-muted/40'>
+                    <TableHead className='ps-4'>{t('notes.colNote')}</TableHead>
+                    <TableHead className='w-28'>
+                      {t('notes.colStatus')}
+                    </TableHead>
+                    <TableHead className='w-28'>
+                      {t('notes.colUpdated')}
+                    </TableHead>
+                    <TableHead className='w-36 pe-4' />
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {top.flatMap((n) => [
+                    <NoteRow
+                      key={n.id}
+                      note={n}
+                      groups={groups}
+                      onPatch={patch}
+                      onRun={run}
+                      onDelete={setDeleting}
+                    />,
+                    ...(n.kind === 'group'
+                      ? (n.children ?? [])
+                          .map((c) => byId.get(c))
+                          .filter((c): c is Note => !!c)
+                          .map((c) => (
+                            <NoteRow
+                              key={c.id}
+                              note={c}
+                              groups={groups}
+                              child
+                              onPatch={patch}
+                              onRun={run}
+                              onDelete={setDeleting}
+                            />
+                          ))
+                      : []),
+                  ])}
+                </TableBody>
+              </Table>
+            </div>
           )}
-        </CardContent>
-      </Card>
-
-      {list.data && (
-        <SettingsCard
-          key={JSON.stringify(list.data.settings)}
-          initial={list.data.settings}
-          onSaved={() => void qc.invalidateQueries({ queryKey: notesKey })}
-        />
-      )}
+        </TabsContent>
+        <TabsContent value='settings'>
+          {list.data && (
+            <SettingsCard
+              key={JSON.stringify(list.data.settings)}
+              initial={list.data.settings}
+              onSaved={() => void qc.invalidateQueries({ queryKey: notesKey })}
+            />
+          )}
+        </TabsContent>
+      </Tabs>
 
       <ConfirmDialog
         open={!!deleting}
@@ -240,6 +295,11 @@ export function Notes() {
 
 const kindIcons = { text: Type, images: Image, group: Layers }
 
+/**
+ * One note: name and what it is, whether its window is shown, when it
+ * changed, and its actions: show or hide (top-level notes), and in ⋯ the
+ * colour, its group and delete.
+ */
 function NoteRow({
   note,
   groups,
@@ -257,123 +317,160 @@ function NoteRow({
 }) {
   const { t } = useTranslation()
   const KindIcon = kindIcons[note.kind]
-  const color = noteColors[note.color ?? 'yellow'] ?? noteColors.yellow
+  const color = note.color ?? 'yellow'
   const move = (parent: string) =>
     onRun(() => noteApi('POST', `${notePath(note.id)}/move`, { parent }))
 
   return (
-    <div
-      className={cn(
-        'flex flex-wrap items-center gap-x-3 gap-y-2 px-6 py-2.5',
-        child && 'bg-muted/30 ps-12'
-      )}
-    >
-      <span
-        className='size-3 shrink-0 rounded-full border'
-        style={{ background: color.light }}
-      />
-      <KindIcon className='size-4 shrink-0 text-muted-foreground' />
-      <div className='min-w-0 flex-1'>
-        <div className='truncate text-sm font-medium'>{noteLabel(note)}</div>
-        <div className='flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground'>
-          <span className='font-mono'>{note.id}</span>
-          <span>{tx(`notes.kinds.${note.kind}`)}</span>
-          {note.kind === 'text' && (
-            <span>{tx(`notes.views.${note.view ?? 'plain'}`)}</span>
-          )}
-          {note.kind === 'group' && (
-            <span>
-              {t('notes.childCount', { count: note.children?.length ?? 0 })}
-            </span>
-          )}
-          <span>{ago(note.updated)}</span>
-          {note.originName && (
-            <Badge variant='secondary' className='h-4 px-1 text-[10px]'>
-              {t('notes.fromClient', { name: note.originName })}
-            </Badge>
-          )}
-          {note.private && (
-            <span className='inline-flex items-center gap-0.5'>
-              <EyeOff className='size-3' /> {t('notes.private')}
-            </span>
-          )}
-          {note.assigned && (
-            <span className='inline-flex items-center gap-0.5 text-primary'>
-              <Crosshair className='size-3' /> {t('notes.assigned')}
-            </span>
-          )}
-          {!child && note.topmost && (
-            <span className='inline-flex items-center gap-0.5'>
-              <Pin className='size-3' /> {t('notes.onTop')}
-            </span>
-          )}
-        </div>
-      </div>
-      <div className='flex flex-wrap items-center gap-1.5'>
-        <div
-          className='flex gap-0.5'
-          role='radiogroup'
-          aria-label={t('notes.color')}
-        >
-          {Object.entries(noteColors).map(([name, c]) => (
-            <button
-              key={name}
-              type='button'
-              role='radio'
-              aria-checked={(note.color ?? 'yellow') === name}
-              title={tx(`notes.colors.${name}`)}
-              onClick={() => void onPatch(note, { color: name })}
-              className={cn(
-                'size-4 rounded-full border',
-                (note.color ?? 'yellow') === name &&
-                  'ring-2 ring-ring ring-offset-1'
+    <TableRow className={cn(child && 'bg-muted/20')}>
+      <TableCell className={cn('ps-4', child && 'ps-11')}>
+        <div className='flex items-center gap-3'>
+          <span
+            className='flex size-7 shrink-0 items-center justify-center rounded-md border'
+            style={{
+              background: (noteColors[color] ?? noteColors.yellow).light,
+            }}
+          >
+            <KindIcon className='size-3.5 text-black/60' />
+          </span>
+          <div className='min-w-0'>
+            <div className='truncate text-sm font-medium'>
+              {noteLabel(note)}
+            </div>
+            <div className='flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground'>
+              <span className='font-mono'>{note.id}</span>
+              <span>{tx(`notes.kinds.${note.kind}`)}</span>
+              {note.kind === 'text' && (
+                <span>{tx(`notes.views.${note.view ?? 'plain'}`)}</span>
               )}
-              style={{ background: c.light }}
-            />
-          ))}
+              {note.kind === 'group' && (
+                <span>
+                  {t('notes.childCount', {
+                    count: note.children?.length ?? 0,
+                  })}
+                </span>
+              )}
+              {note.originName && (
+                <span>{t('notes.fromClient', { name: note.originName })}</span>
+              )}
+              {note.private && (
+                <span className='inline-flex items-center gap-0.5'>
+                  <EyeOff className='size-3' /> {t('notes.private')}
+                </span>
+              )}
+              {note.assigned && (
+                <span className='inline-flex items-center gap-0.5 text-primary'>
+                  <Crosshair className='size-3' /> {t('notes.assigned')}
+                </span>
+              )}
+              {!child && note.topmost && (
+                <span className='inline-flex items-center gap-0.5'>
+                  <Pin className='size-3' /> {t('notes.onTop')}
+                </span>
+              )}
+            </div>
+          </div>
         </div>
-        {note.kind !== 'group' && (
-          <Select
-            value={note.parent ?? '-'}
-            onValueChange={(v) => void move(v === '-' ? '' : v)}
-          >
-            <SelectTrigger size='sm' className='h-7 w-36 text-xs'>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value='-'>{t('notes.noGroup')}</SelectItem>
-              {groups.map((g) => (
-                <SelectItem key={g.id} value={g.id}>
-                  {t('notes.inGroup', { name: noteLabel(g) })}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+      </TableCell>
+      <TableCell className='text-sm'>
+        {child ? (
+          <span className='text-muted-foreground'>{t('notes.inItsGroup')}</span>
+        ) : note.open ? (
+          t('notes.shown')
+        ) : (
+          <span className='text-muted-foreground'>{t('notes.hidden')}</span>
         )}
-        {!child && (
-          <Button
-            size='sm'
-            variant='outline'
-            className='h-7'
-            onClick={() =>
-              void onPatch(note, note.open ? { open: false } : { open: true })
-            }
-          >
-            {note.open ? <EyeOff /> : <FolderOpen />}
-            {note.open ? t('notes.hide') : t('notes.show')}
-          </Button>
-        )}
-        <Button
-          size='icon'
-          variant='ghost'
-          className='size-7 text-destructive'
-          title={t('notes.delete')}
-          onClick={() => onDelete(note)}
-        >
-          <Trash2 />
-        </Button>
-      </div>
-    </div>
+      </TableCell>
+      <TableCell className='text-sm text-muted-foreground'>
+        {ago(note.updated)}
+      </TableCell>
+      <TableCell className='pe-4'>
+        <div className='flex items-center justify-end gap-1'>
+          {!child && (
+            <Button
+              size='sm'
+              variant='outline'
+              className='h-7 w-20'
+              onClick={() => void onPatch(note, { open: !note.open })}
+            >
+              {note.open ? <EyeOff /> : <Eye />}
+              {note.open ? t('notes.hide') : t('notes.show')}
+            </Button>
+          )}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                size='icon'
+                variant='ghost'
+                className='size-7'
+                title={t('notes.more')}
+                aria-label={t('notes.more')}
+              >
+                <Ellipsis />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align='end'
+              className='w-52 overflow-hidden p-0'
+            >
+              {!child && (
+                <div
+                  className='flex'
+                  role='radiogroup'
+                  aria-label={t('notes.color')}
+                >
+                  {Object.entries(noteColors).map(([name, c]) => (
+                    <button
+                      key={name}
+                      type='button'
+                      role='radio'
+                      aria-checked={color === name}
+                      title={tx(`notes.colors.${name}`)}
+                      onClick={() => void onPatch(note, { color: name })}
+                      className='flex h-9 flex-1 items-center justify-center text-black/70 hover:brightness-95'
+                      style={{ background: c.light }}
+                    >
+                      {color === name && <Check className='size-4' />}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <div className='p-1'>
+                {note.kind !== 'group' && (
+                  <DropdownMenuSub>
+                    <DropdownMenuSubTrigger>
+                      <FolderInput /> {t('notes.moveTo')}
+                    </DropdownMenuSubTrigger>
+                    <DropdownMenuSubContent>
+                      <DropdownMenuRadioGroup
+                        value={note.parent ?? '-'}
+                        onValueChange={(v) => void move(v === '-' ? '' : v)}
+                      >
+                        <DropdownMenuRadioItem value='-'>
+                          {t('notes.noGroup')}
+                        </DropdownMenuRadioItem>
+                        {groups.map((g) => (
+                          <DropdownMenuRadioItem key={g.id} value={g.id}>
+                            {noteLabel(g)}
+                          </DropdownMenuRadioItem>
+                        ))}
+                      </DropdownMenuRadioGroup>
+                    </DropdownMenuSubContent>
+                  </DropdownMenuSub>
+                )}
+                {note.kind !== 'group' && <DropdownMenuSeparator />}
+                <DropdownMenuItem
+                  variant='destructive'
+                  onSelect={() => onDelete(note)}
+                >
+                  <Trash2 /> {t('notes.delete')}
+                </DropdownMenuItem>
+              </div>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </TableCell>
+    </TableRow>
   )
 }
 
@@ -431,11 +528,7 @@ function SettingsCard({
       window.matchMedia('(prefers-color-scheme: dark)').matches)
 
   return (
-    <Card id='settings'>
-      <CardHeader>
-        <CardTitle>{t('notes.settings')}</CardTitle>
-        <CardDescription>{t('notes.settingsDesc')}</CardDescription>
-      </CardHeader>
+    <Card>
       <CardContent className='grid gap-6 lg:grid-cols-[1fr_280px]'>
         <div className='grid gap-4 sm:grid-cols-2'>
           <datalist id='note-fonts'>
