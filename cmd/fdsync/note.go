@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,7 +22,8 @@ const noteHelpText = `fdsync note — sticky notes on the Windows desktop
 USAGE
   fdsync note list   [--json]                     list notes and groups (titles and a preview, no content)
   fdsync note get    [--json] [--out DIR] ID...   read notes; a group comes with all its notes;
-                                                  images are saved to DIR (default /tmp/fdsync-note)
+                                                  images are saved to DIR (default /tmp/fdsync-note,
+                                                  emptied of earlier images first unless --keep)
   fdsync note new    [flags] [TEXT... | -]        create a text note on the desktop (TEXT, or stdin)
   fdsync note new    --image FILE [--image FILE]  create an image note (one or more images, no text)
   fdsync note write  [flags] ID [TEXT... | -]     replace a note's text (--append: add at the end)
@@ -37,6 +39,7 @@ FLAGS
   --group-new        create a new group instead of a note (new; with --title)
   --append           add the text at the end instead of replacing it (write)
   --rev N            fail if the note changed since revision N (write)
+  --keep             keep earlier images in the default image folder (get)
   --json             print JSON
   --data-dir DIR     fdsync state directory (reuses daemon.sock if the daemon is running)
   --credentials FILE credentials file saved by fdsync connect
@@ -64,7 +67,8 @@ GUIDE FOR AI ASSISTANTS
      the user to click the assign button on that note.
   4. Don't delete notes unless the user asks; you can only delete your own.
   5. Images you were given (files[].path) live in a temporary folder; don't
-     copy them into the project.
+     copy them into the project. The next get with images empties that
+     folder, so read all the notes you need in one get (several IDs).
 `
 
 // noteCommands are fdsync note's subcommands and their other names.
@@ -108,7 +112,9 @@ func note(args []string) {
 	token := fs.String("token", os.Getenv("FDSYNC_TOKEN"), "shared token (not needed after connect)")
 	pin := fs.String("fingerprint", "", "server certificate fingerprint (with --token and https)")
 	asJSON := fs.Bool("json", false, "output JSON")
-	out := fs.String("out", filepath.Join(os.TempDir(), "fdsync-note"), "folder for downloaded images (get)")
+	defaultOut := filepath.Join(os.TempDir(), "fdsync-note")
+	out := fs.String("out", defaultOut, "folder for downloaded images (get)")
+	keep := fs.Bool("keep", false, "keep earlier images in the default image folder (get)")
 	title := fs.String("title", "", "title")
 	md := fs.Bool("md", false, "show the text as Markdown")
 	html := fs.Bool("html", false, "show the text as HTML")
@@ -159,13 +165,22 @@ func note(args []string) {
 		if len(pos) == 0 {
 			fatal(errors.New("which note? fdsync note get ID (ids: fdsync note list)"))
 		}
-		var notes []noteOut
+		var got []protocol.Note
 		for _, id := range pos {
 			n, err := client.GetNote(ctx, src, id)
 			if err != nil {
 				fatal(fmt.Errorf("%s: %w", id, err))
 			}
-			notes = append(notes, downloadNote(ctx, src, *n, *out))
+			got = append(got, *n)
+		}
+		// Like fdsync clip: the default folder holds only the images of
+		// the latest get, so it doesn't fill up over time.
+		if !*keep && filepath.Clean(*out) == filepath.Clean(defaultOut) && slices.ContainsFunc(got, noteHasImages) {
+			cleanClipDir(*out)
+		}
+		var notes []noteOut
+		for _, n := range got {
+			notes = append(notes, downloadNote(ctx, src, n, *out))
 		}
 		if *asJSON {
 			if len(notes) == 1 {
@@ -341,6 +356,11 @@ type noteFileOut struct {
 	Path   string `json:"path"`
 	Width  int    `json:"width"`
 	Height int    `json:"height"`
+}
+
+// noteHasImages: the note, or a note in the group, has images.
+func noteHasImages(n protocol.Note) bool {
+	return len(n.Images) > 0 || slices.ContainsFunc(n.Items, noteHasImages)
 }
 
 func downloadNote(ctx context.Context, src client.NoteSource, n protocol.Note, dir string) noteOut {
