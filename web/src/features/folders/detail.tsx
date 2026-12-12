@@ -26,6 +26,7 @@ import { CodeEditor } from '@/components/code-editor'
 import { PageShell } from '@/components/page-shell'
 import { OnlineDot, SyncState } from '@/components/status'
 import { NewBindingDialog } from '@/features/connections/new-binding-dialog'
+import { Hint } from '@/components/hint'
 
 export function FolderDetail({ folderId }: { folderId: string }) {
   const { t } = useTranslation()
@@ -203,12 +204,11 @@ function RulesEditor({ folder }: { folder: SyncFolder }) {
           <PathTree
             items={preview.matched}
             trailing={(m) => (
-              <span
-                className='rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground'
-                title={m.rule.source}
-              >
-                L{m.rule.index + 1}
-              </span>
+              <Hint text={m.rule.source} delay={500}>
+                <span className='rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground'>
+                  L{m.rule.index + 1}
+                </span>
+              </Hint>
             )}
           />
           {preview.total > preview.matched.length && (

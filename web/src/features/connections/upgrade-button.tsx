@@ -9,6 +9,7 @@ import { api } from '@/api/client'
 import { copyText } from '@/features/browser/rows'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { Hint } from '@/components/hint'
 
 /**
  * "vX available" for a client older than the server. A daemon that can
@@ -65,27 +66,29 @@ export function UpgradeClientButton({
   return (
     <>
       {pill ? (
-        <button
-          type='button'
-          disabled={working}
-          onClick={onClick}
-          title={title}
-          className='inline-flex items-center gap-1 rounded-full border border-sky-500/40 bg-sky-500/5 px-2 py-0.5 text-xs font-medium text-sky-600 transition-colors hover:bg-sky-500/15 disabled:opacity-70 dark:text-sky-400'
-        >
-          {icon}
-          {label}
-        </button>
+        <Hint text={title}>
+          <button
+            type='button'
+            disabled={working}
+            onClick={onClick}
+            className='inline-flex items-center gap-1 rounded-full border border-sky-500/40 bg-sky-500/5 px-2 py-0.5 text-xs font-medium text-sky-600 transition-colors hover:bg-sky-500/15 disabled:opacity-70 dark:text-sky-400'
+          >
+            {icon}
+            {label}
+          </button>
+        </Hint>
       ) : (
-        <Button
-          variant='outline'
-          size='sm'
-          disabled={working}
-          className='border-sky-500/40 text-sky-600 hover:bg-sky-500/10 dark:text-sky-400'
-          onClick={onClick}
-          title={title}
-        >
-          {icon} {label}
-        </Button>
+        <Hint text={title}>
+          <Button
+            variant='outline'
+            size='sm'
+            disabled={working}
+            className='border-sky-500/40 text-sky-600 hover:bg-sky-500/10 dark:text-sky-400'
+            onClick={onClick}
+          >
+            {icon} {label}
+          </Button>
+        </Hint>
       )}
       {remote && (
         <ConfirmDialog

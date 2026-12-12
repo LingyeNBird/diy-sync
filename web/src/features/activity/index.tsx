@@ -12,6 +12,7 @@ import { useSize } from '@/hooks/use-size'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Hint } from '@/components/hint'
 import { PageShell } from '@/components/page-shell'
 import { Pager } from '@/components/pager'
 import { ActivityIcon, EventText } from './activity-icon'
@@ -141,13 +142,14 @@ export function Activity() {
                     key={e.id}
                     className='flex h-13 items-center gap-3 border-b border-border/60 px-4'
                   >
-                    <time
-                      dateTime={e.time}
-                      title={timestamp(e.time)}
-                      className='w-16 shrink-0 font-mono text-xs text-muted-foreground'
-                    >
-                      {clock(e.time)}
-                    </time>
+                    <Hint text={timestamp(e.time)} delay={500}>
+                      <time
+                        dateTime={e.time}
+                        className='w-16 shrink-0 font-mono text-xs text-muted-foreground'
+                      >
+                        {clock(e.time)}
+                      </time>
+                    </Hint>
                     <ActivityIcon event={e} />
                     <div className='min-w-0 flex-1'>
                       <div

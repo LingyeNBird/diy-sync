@@ -16,6 +16,7 @@ import { HexCompare, HexNav, ImageCompare, imageModes, TextDiff, type ImageMode 
 import { SegButton, Segmented } from '@/components/ui/segmented'
 import { PageShell } from '@/components/page-shell'
 import { ConflictQueue } from './conflict-queue'
+import { Hint } from '@/components/hint'
 
 export function Conflicts({ initialPath }: { initialPath?: string }) {
   const { t } = useTranslation()
@@ -198,16 +199,17 @@ function ConflictView({
         <div className='relative grid shrink-0 grid-cols-2 divide-x border-b bg-muted/40'>
           <VersionHeader icon={left === 'windows' ? Laptop : Terminal} side={name(left)} v={ver(left)} newer={newer === left} />
           <VersionHeader icon={right === 'windows' ? Laptop : Terminal} side={name(right)} v={ver(right)} newer={newer === right} />
-          <Button
-            variant='outline'
-            size='icon'
-            className='absolute start-1/2 top-1/2 size-7 -translate-x-1/2 -translate-y-1/2 rounded-full bg-card rtl:translate-x-1/2'
-            onClick={() => setBaseSide(cmpSide)}
-            aria-label={t('viewer.swap')}
-            title={t('viewer.swap')}
-          >
-            <ArrowLeftRight className='size-3.5' />
-          </Button>
+          <Hint text={t('viewer.swap')}>
+            <Button
+              variant='outline'
+              size='icon'
+              className='absolute start-1/2 top-1/2 size-7 -translate-x-1/2 -translate-y-1/2 rounded-full bg-card rtl:translate-x-1/2'
+              onClick={() => setBaseSide(cmpSide)}
+              aria-label={t('viewer.swap')}
+            >
+              <ArrowLeftRight className='size-3.5' />
+            </Button>
+          </Hint>
         </div>
         <div className='min-h-0 flex-1'>
           {loading && (
@@ -254,15 +256,11 @@ function ConflictView({
         </div>
         <div className='flex shrink-0 flex-wrap items-center gap-2 border-t px-3 py-2.5'>
           {useButton(left)}
-          <Button
-            variant='ghost'
-            size='sm'
-            className='mx-auto'
-            onClick={() => onResolve('both')}
-            title={t('conflicts.keepBothTitle', { name: `${base}.wsl-${wslName}${ext}` })}
-          >
-            <Copy /> {t('conflicts.keepBoth')}
-          </Button>
+          <Hint text={t('conflicts.keepBothTitle', { name: `${base}.wsl-${wslName}${ext}` })}>
+            <Button variant='ghost' size='sm' className='mx-auto' onClick={() => onResolve('both')}>
+              <Copy /> {t('conflicts.keepBoth')}
+            </Button>
+          </Hint>
           {useButton(right)}
         </div>
       </div>

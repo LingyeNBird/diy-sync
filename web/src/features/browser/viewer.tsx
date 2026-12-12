@@ -44,6 +44,7 @@ import {
 } from '@/components/file-view'
 import { StatusBadge } from '@/components/status'
 import { copyText } from './rows'
+import { Hint } from '@/components/hint'
 
 /** `view` shows one side; `diff` shows `other(base)` relative to `base`. */
 export type ViewerMode = { view: Side } | { diff: Side }
@@ -172,7 +173,9 @@ export function FileViewer({
                   <span className='font-medium text-foreground'>{sideName(s)}</span>
                   {m ? (
                     <>
-                      {formatBytes(m.size)} · <span title={timestamp(m.mtime)}>{ago(m.mtime)}</span>
+                      {formatBytes(m.size)} · <Hint text={timestamp(m.mtime)} delay={500}>
+                        <span>{ago(m.mtime)}</span>
+                      </Hint>
                       {hash(s) && (
                         <>
                           {' · '}

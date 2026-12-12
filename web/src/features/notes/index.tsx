@@ -55,7 +55,6 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
   Select,
@@ -76,6 +75,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Hint } from '@/components/hint'
+import { NumberInput } from '@/components/number-input'
 import { PageShell } from '@/components/page-shell'
 import { FontPicker } from './font-picker'
 
@@ -775,13 +775,12 @@ function SettingsCard({
           </div>
           <div className='space-y-1.5'>
             <Label htmlFor='note-title-size'>{t('notes.titleFontSize')}</Label>
-            <Input
+            <NumberInput
               id='note-title-size'
-              type='number'
               min={10}
               max={32}
               value={s.titleFontSize}
-              onChange={(e) => set('titleFontSize', Number(e.target.value))}
+              onChange={(v) => set('titleFontSize', v)}
             />
           </div>
           <div className='space-y-1.5 sm:col-span-2'>
@@ -796,25 +795,23 @@ function SettingsCard({
           </div>
           <div className='space-y-1.5'>
             <Label htmlFor='note-size'>{t('notes.fontSize')}</Label>
-            <Input
+            <NumberInput
               id='note-size'
-              type='number'
               min={10}
               max={32}
               value={s.fontSize}
-              onChange={(e) => set('fontSize', Number(e.target.value))}
+              onChange={(v) => set('fontSize', v)}
             />
           </div>
           <div className='space-y-1.5'>
             <Label htmlFor='note-line'>{t('notes.lineHeight')}</Label>
-            <Input
+            <NumberInput
               id='note-line'
-              type='number'
               min={1}
               max={2.5}
               step={0.05}
               value={s.lineHeight}
-              onChange={(e) => set('lineHeight', Number(e.target.value))}
+              onChange={(v) => set('lineHeight', v)}
             />
           </div>
           <div className='space-y-1.5'>
@@ -874,24 +871,24 @@ function SettingsCard({
           </div>
           <div className='space-y-1.5'>
             <Label htmlFor='note-w'>{t('notes.defaultWidth')}</Label>
-            <Input
+            <NumberInput
               id='note-w'
-              type='number'
               min={160}
               max={1600}
+              step={10}
               value={s.width}
-              onChange={(e) => set('width', Number(e.target.value))}
+              onChange={(v) => set('width', v)}
             />
           </div>
           <div className='space-y-1.5'>
             <Label htmlFor='note-h'>{t('notes.defaultHeight')}</Label>
-            <Input
+            <NumberInput
               id='note-h'
-              type='number'
               min={120}
               max={1600}
+              step={10}
               value={s.height}
-              onChange={(e) => set('height', Number(e.target.value))}
+              onChange={(v) => set('height', v)}
             />
           </div>
           <SwitchRow

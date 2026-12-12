@@ -18,6 +18,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/popover'
+import { Hint } from '@/components/hint'
 import { statusMeta } from '@/components/status'
 
 // What needs attention first.
@@ -126,26 +127,28 @@ export function StatusFilter({
         {filterable.map((s) => {
           const n = count(s)
           return (
-            <DropdownMenuCheckboxItem
-              key={s}
-              checked={statuses.has(s)}
-              onCheckedChange={() => toggle(s)}
-              onSelect={(e) => e.preventDefault()}
-              title={t(`status.${s}.hint`)}
-            >
-              <span className={cn('size-2 rounded-full', statusMeta[s].dot)} />
-              {t(`status.${s}.label`)}
-              <span
-                className={cn(
-                  'ms-auto text-xs tabular-nums',
-                  s === 'conflict' && n > 0
-                    ? 'text-amber-600 dark:text-amber-400'
-                    : 'text-muted-foreground'
-                )}
+            <Hint key={s} text={t(`status.${s}.hint`)} side='right' delay={500}>
+              <DropdownMenuCheckboxItem
+                checked={statuses.has(s)}
+                onCheckedChange={() => toggle(s)}
+                onSelect={(e) => e.preventDefault()}
               >
-                {formatCount(n)}
-              </span>
-            </DropdownMenuCheckboxItem>
+                <span
+                  className={cn('size-2 rounded-full', statusMeta[s].dot)}
+                />
+                {t(`status.${s}.label`)}
+                <span
+                  className={cn(
+                    'ms-auto text-xs tabular-nums',
+                    s === 'conflict' && n > 0
+                      ? 'text-amber-600 dark:text-amber-400'
+                      : 'text-muted-foreground'
+                  )}
+                >
+                  {formatCount(n)}
+                </span>
+              </DropdownMenuCheckboxItem>
+            </Hint>
           )
         })}
         {statuses.size > 0 && (

@@ -60,6 +60,7 @@ import { NewBindingDialog } from './new-binding-dialog'
 import { UpgradeClientButton } from './upgrade-button'
 import { GitSkillDialog } from './git-skill-dialog'
 import { NameFilter, StatusFilter } from './tree-filters'
+import { Hint } from '@/components/hint'
 
 export function ConnectionDetail({ connectionId }: { connectionId: string }) {
   const { t } = useTranslation()
@@ -337,15 +338,15 @@ function BindingView({
         </div>
         <div className='flex min-w-0 items-center gap-x-2 text-xs whitespace-nowrap text-muted-foreground'>
           <span>{t('connection.mWindows')}</span>
-          <span className='min-w-0 truncate font-mono' title={folder.winPath}>
-            {folder.winPath}
-          </span>
+          <Hint text={folder.winPath} delay={500}>
+            <span className='min-w-0 truncate font-mono'>{folder.winPath}</span>
+          </Hint>
           <span>({t('common.files', { count: totals.win })})</span>
           <span aria-hidden>↔</span>
           <span>{t('connection.mWsl')}</span>
-          <span className='min-w-0 truncate font-mono' title={binding.localPath}>
-            {binding.localPath}
-          </span>
+          <Hint text={binding.localPath} delay={500}>
+            <span className='min-w-0 truncate font-mono'>{binding.localPath}</span>
+          </Hint>
           <span>({t('common.files', { count: totals.wsl })})</span>
           <span aria-hidden>·</span>
           <Link
@@ -703,9 +704,9 @@ function RepoDetails({ connectionId, path, online }: { connectionId: string; pat
             <tbody>
               {g.commits.map((c) => (
                 <tr key={c.hash} className='border-b last:border-0'>
-                  <td className='px-2 py-1 font-mono text-muted-foreground' title={c.hash}>
-                    {c.hash.slice(0, 7)}
-                  </td>
+                  <Hint text={c.hash} delay={500}>
+                    <td className='px-2 py-1 font-mono text-muted-foreground'>{c.hash.slice(0, 7)}</td>
+                  </Hint>
                   <td className='px-2 py-1'>
                     {c.refs && (
                       <span className='me-1.5 rounded bg-sky-500/10 px-1 text-sky-700 dark:text-sky-300'>{c.refs}</span>
@@ -713,9 +714,9 @@ function RepoDetails({ connectionId, path, online }: { connectionId: string; pat
                     {c.subject}
                   </td>
                   <td className='px-2 py-1 whitespace-nowrap text-muted-foreground'>{c.author}</td>
-                  <td className='px-2 py-1 whitespace-nowrap text-muted-foreground' title={c.date}>
-                    {ago(c.date)}
-                  </td>
+                  <Hint text={c.date} delay={500}>
+                    <td className='px-2 py-1 whitespace-nowrap text-muted-foreground'>{ago(c.date)}</td>
+                  </Hint>
                 </tr>
               ))}
             </tbody>

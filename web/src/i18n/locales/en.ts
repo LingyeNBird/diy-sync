@@ -1,6 +1,8 @@
 // English UI strings. zh-CN.ts must have exactly the same keys (type-checked).
 const en = {
   common: {
+    increase: 'Increase',
+    decrease: 'Decrease',
     range: '{{from}}–{{to}} of {{total}}',
     prevPage: 'Previous page',
     nextPage: 'Next page',

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { ChevronRight, File, Folder } from 'lucide-react'
 import { buildPathTree, baseName, type PathDir } from '@/lib/path-tree'
 import { cn } from '@/lib/utils'
+import { Hint } from '@/components/hint'
 
 /**
  * A list of paths shown as a collapsible directory tree, each directory with
@@ -53,9 +54,9 @@ export function PathTree<T extends { path: string }>({
                 )}
               />
               <Folder className='size-3.5 shrink-0 fill-sky-500/15 text-sky-500' />
-              <span className='min-w-0 truncate font-mono' title={x.name}>
-                {x.name}
-              </span>
+              <Hint text={x.name} delay={500}>
+                <span className='min-w-0 truncate font-mono'>{x.name}</span>
+              </Hint>
               <span className='ms-auto ps-2 text-muted-foreground tabular-nums'>
                 {x.items.length}
               </span>
@@ -70,14 +71,16 @@ export function PathTree<T extends { path: string }>({
           <>
             <span className='w-3.5 shrink-0' />
             <File className='size-3.5 shrink-0 text-muted-foreground' />
-            <span
-              className={cn(
-                'min-w-0 truncate font-mono',
-                active && 'font-medium'
-              )}
-            >
-              {baseName(it.path)}
-            </span>
+            <Hint text={it.path} delay={500}>
+              <span
+                className={cn(
+                  'min-w-0 truncate font-mono',
+                  active && 'font-medium'
+                )}
+              >
+                {baseName(it.path)}
+              </span>
+            </Hint>
             {trailing && (
               <span className='ms-auto shrink-0 ps-2'>{trailing(it)}</span>
             )}
@@ -90,7 +93,6 @@ export function PathTree<T extends { path: string }>({
             key={it.path}
             type='button'
             style={pad(depth)}
-            title={it.path}
             aria-current={active || undefined}
             onClick={() => onSelect(it)}
             className={cn(
@@ -102,7 +104,7 @@ export function PathTree<T extends { path: string }>({
             {body}
           </button>
         ) : (
-          <div key={it.path} style={pad(depth)} title={it.path} className={row}>
+          <div key={it.path} style={pad(depth)} className={row}>
             {body}
           </div>
         )

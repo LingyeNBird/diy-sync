@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { Hint } from '@/components/hint'
 
 type ListResult = { path: string; dirs: string[]; files: number }
 
@@ -104,9 +105,9 @@ export function AddFolderDialog({ trigger }: { trigger: React.ReactNode }) {
                   <button type='button' className='shrink-0 rounded px-0.5 hover:bg-muted' onClick={() => pick(parentOf(path))}>
                     ..
                   </button>
-                  <span className='min-w-0 truncate text-foreground' title={cur?.path ?? path}>
-                    {cur?.path ?? path}
-                  </span>
+                  <Hint text={cur?.path ?? path} delay={500}>
+                    <span className='min-w-0 truncate text-foreground'>{cur?.path ?? path}</span>
+                  </Hint>
                 </>
               )}
             </div>

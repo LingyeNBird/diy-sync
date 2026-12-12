@@ -7,6 +7,8 @@ import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/utils'
 import { formatBytes } from '@/lib/format'
 import { CodeDiff, CodeEditor } from '@/components/code-editor'
+import { Hint } from '@/components/hint'
+import { Slider } from '@/components/ui/slider'
 
 export const checkerboard =
   'bg-[conic-gradient(var(--muted)_25%,transparent_0_50%,var(--muted)_0_75%,transparent_0)] bg-[length:16px_16px]'
@@ -176,14 +178,13 @@ export function ImageCompare({
       <div className='flex shrink-0 items-center gap-3 border-b px-3 py-1.5 text-xs text-muted-foreground'>
         <span className='truncate'>{baseLabel}</span>
         {mode !== 'difference' ? (
-          <input
-            type='range'
+          <Slider
             min={0}
             max={100}
-            value={pos}
-            onChange={(e) => setPos(+e.target.value)}
+            value={[pos]}
+            onValueChange={([v]) => setPos(v)}
             aria-label={t(`viewer.image.${mode}`)}
-            className='h-1 flex-1 accent-primary'
+            className='flex-1'
           />
         ) : (
           <span className='flex-1 text-center'>{t('viewer.image.differenceHint')}</span>
@@ -328,18 +329,26 @@ export function HexNav({ offset, size, onChange }: { offset: number; size: numbe
   const btn = 'inline-flex h-8 min-w-8 items-center justify-center rounded-md border px-2 text-xs hover:bg-muted disabled:pointer-events-none disabled:opacity-40'
   return (
     <div className='flex items-center gap-1'>
-      <button type='button' className={btn} disabled={offset === 0} onClick={() => go(0)} aria-label={t('viewer.hexStart')} title={t('viewer.hexStart')}>
-        <ChevronFirst className='size-3.5' />
-      </button>
-      <button type='button' className={btn} disabled={offset === 0} onClick={() => go(offset - HEX_PAGE)} aria-label={t('viewer.hexPrev')} title={t('viewer.hexPrev')}>
-        <ChevronLeft className='size-3.5' />
-      </button>
-      <button type='button' className={btn} disabled={offset >= last} onClick={() => go(offset + HEX_PAGE)} aria-label={t('viewer.hexNext')} title={t('viewer.hexNext')}>
-        <ChevronRight className='size-3.5' />
-      </button>
-      <button type='button' className={btn} disabled={offset >= last} onClick={() => go(last)} aria-label={t('viewer.hexEnd')} title={t('viewer.hexEnd')}>
-        <ChevronLast className='size-3.5' />
-      </button>
+      <Hint text={t('viewer.hexStart')}>
+        <button type='button' className={btn} disabled={offset === 0} onClick={() => go(0)} aria-label={t('viewer.hexStart')}>
+          <ChevronFirst className='size-3.5' />
+        </button>
+      </Hint>
+      <Hint text={t('viewer.hexPrev')}>
+        <button type='button' className={btn} disabled={offset === 0} onClick={() => go(offset - HEX_PAGE)} aria-label={t('viewer.hexPrev')}>
+          <ChevronLeft className='size-3.5' />
+        </button>
+      </Hint>
+      <Hint text={t('viewer.hexNext')}>
+        <button type='button' className={btn} disabled={offset >= last} onClick={() => go(offset + HEX_PAGE)} aria-label={t('viewer.hexNext')}>
+          <ChevronRight className='size-3.5' />
+        </button>
+      </Hint>
+      <Hint text={t('viewer.hexEnd')}>
+        <button type='button' className={btn} disabled={offset >= last} onClick={() => go(last)} aria-label={t('viewer.hexEnd')}>
+          <ChevronLast className='size-3.5' />
+        </button>
+      </Hint>
       <form
         className='flex items-center gap-1'
         onSubmit={(e) => {

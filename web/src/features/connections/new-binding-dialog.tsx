@@ -25,6 +25,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { Hint } from '@/components/hint'
 import { AddFolderDialog } from '@/features/folders/add-folder-dialog'
 
 type ListResult = { path: string; home: string; dirs: string[]; files: number }
@@ -159,23 +160,24 @@ export function NewBindingDialog({
               <Label>{t('newBinding.local', { name: connection.name })}</Label>
               <div className='overflow-hidden rounded-md border'>
                 <div className='flex items-center gap-1 border-b bg-muted/40 px-2 py-1.5 font-mono text-xs'>
-                  <button
-                    type='button'
-                    onClick={() => setPath('')}
-                    className='flex min-w-0 items-center gap-1 rounded p-0.5 hover:bg-muted'
-                    title={cur?.home}
-                  >
-                    <Home className='size-3.5 shrink-0' />
-                    <span
-                      className={
-                        rel.length
-                          ? 'truncate text-muted-foreground'
-                          : 'truncate font-medium text-foreground'
-                      }
+                  <Hint text={cur?.home} delay={500}>
+                    <button
+                      type='button'
+                      onClick={() => setPath('')}
+                      className='flex min-w-0 items-center gap-1 rounded p-0.5 hover:bg-muted'
                     >
-                      {cur?.home}
-                    </span>
-                  </button>
+                      <Home className='size-3.5 shrink-0' />
+                      <span
+                        className={
+                          rel.length
+                            ? 'truncate text-muted-foreground'
+                            : 'truncate font-medium text-foreground'
+                        }
+                      >
+                        {cur?.home}
+                      </span>
+                    </button>
+                  </Hint>
                   {rel.map((c, i) => (
                     <span key={i} className='flex shrink-0 items-center gap-1'>
                       <ChevronRight className='size-3 text-muted-foreground' />

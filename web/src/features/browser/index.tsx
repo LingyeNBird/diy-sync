@@ -62,6 +62,7 @@ import { can, ItemDetails, useItemActions, type ItemActions } from '@/features/c
 import { Pane } from './pane'
 import { defaultMode, FileViewer, type ViewerMode } from './viewer'
 import { ancestors, buildRows, copyText, onSide, windowsPath, wslPath, type Row } from './rows'
+import { Hint } from '@/components/hint'
 
 export function Browser({ connectionId, bindingId }: { connectionId?: string; bindingId?: string }) {
   const { t } = useTranslation()
@@ -400,9 +401,11 @@ function BrowserView({ conn, binding, folder }: { conn: Connection; binding: Bin
         <ToggleButton on={align} onClick={() => setAlign((v) => !v)} icon={Rows3} label={t('browser.align')} hint={t('browser.alignHint')} />
         <ToggleButton on={linked} disabled={align} onClick={() => setLink((v) => !v)} icon={LinkIcon} label={t('browser.link')} hint={t('browser.linkHint')} />
         <div className='ms-auto flex items-center gap-1'>
-          <Button variant='ghost' size='sm' className='h-8' onClick={() => openInVSCode(folder.id, '')} title={folder.winPath}>
-            <Code /> {t('browser.vscode')}
-          </Button>
+          <Hint text={folder.winPath} delay={500}>
+            <Button variant='ghost' size='sm' className='h-8' onClick={() => openInVSCode(folder.id, '')}>
+              <Code /> {t('browser.vscode')}
+            </Button>
+          </Hint>
           <IconAction
             icon={ChevronsDownUp}
             label={t('browser.collapseAll')}

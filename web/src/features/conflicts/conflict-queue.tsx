@@ -7,6 +7,7 @@ import { buildPathTree, type PathDir } from '@/lib/path-tree'
 import type { Conflict } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Hint } from '@/components/hint'
 
 // The conflicts queue as a tree: binding (folder ↔ client), then the
 // directories inside it, then the files.
@@ -127,9 +128,9 @@ export function ConflictQueue({
             depth,
             <>
               <Folder className='size-4 shrink-0 fill-sky-500/15 text-sky-500' />
-              <span className='truncate font-mono text-[13px]' title={x.name}>
-                {x.name}
-              </span>
+              <Hint text={x.name} delay={500}>
+                <span className='truncate font-mono text-[13px]'>{x.name}</span>
+              </Hint>
             </>,
             false
           )}
@@ -141,7 +142,6 @@ export function ConflictQueue({
           key={c.id}
           onClick={() => onOpen(c.id)}
           style={indent(depth)}
-          title={c.path}
           className={cn(
             'flex h-8 cursor-pointer items-center gap-1.5 pe-3 text-sm hover:bg-muted/50',
             activeId === c.id && 'bg-accent hover:bg-accent'
@@ -157,20 +157,21 @@ export function ConflictQueue({
           {/* lines the file up under its directory's name, past the chevron */}
           <span className='w-3.5 shrink-0' />
           <File className='size-4 shrink-0 text-muted-foreground' />
-          <span
-            className={cn(
-              'min-w-0 truncate',
-              activeId === c.id && 'font-medium'
-            )}
-          >
-            {c.path.split('/').pop()}
-          </span>
-          <span
-            className='ms-auto shrink-0 ps-2 text-[11px] whitespace-nowrap text-muted-foreground'
-            title={ago(c.detectedAt)}
-          >
-            {t(`conflicts.kinds.${c.kind}.label`)}
-          </span>
+          <Hint text={c.path} delay={500}>
+            <span
+              className={cn(
+                'min-w-0 truncate',
+                activeId === c.id && 'font-medium'
+              )}
+            >
+              {c.path.split('/').pop()}
+            </span>
+          </Hint>
+          <Hint text={ago(c.detectedAt)} delay={500}>
+            <span className='ms-auto shrink-0 ps-2 text-[11px] whitespace-nowrap text-muted-foreground'>
+              {t(`conflicts.kinds.${c.kind}.label`)}
+            </span>
+          </Hint>
         </div>
       ))}
     </>

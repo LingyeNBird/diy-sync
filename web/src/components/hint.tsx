@@ -16,15 +16,21 @@ export function Hint({
   text,
   label,
   side,
+  delay,
   children,
 }: {
+  /** Nothing (undefined, null or ''): just the element, no hint. */
   text: React.ReactNode
   label?: boolean
   side?: React.ComponentProps<typeof TooltipContent>['side']
+  /** ms before it shows; give rows of a list some, so moving down the
+   * list doesn't pop one up on every row. */
+  delay?: number
   children: React.ReactElement
 }) {
+  if (text === undefined || text === null || text === '') return children
   return (
-    <Tooltip>
+    <Tooltip delayDuration={delay}>
       <TooltipTrigger
         asChild
         aria-label={label && typeof text === 'string' ? text : undefined}

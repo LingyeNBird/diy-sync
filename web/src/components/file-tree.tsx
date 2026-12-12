@@ -18,6 +18,7 @@ import type { AnnotatedNode } from '@/lib/status'
 import type { ItemStatus } from '@/lib/types'
 import { StatusBadge } from '@/components/status'
 import { Button } from '@/components/ui/button'
+import { Hint } from '@/components/hint'
 
 type Row = { node: AnnotatedNode; depth: number; open: boolean }
 
@@ -220,12 +221,11 @@ function SizeCell({ node }: { node: AnnotatedNode }) {
   if (!win && !wsl) return <span className='text-xs text-muted-foreground/60'>—</span>
   if (win && wsl && win.size !== wsl.size)
     return (
-      <span
-        className='truncate text-xs tabular-nums'
-        title={`${t('common.windows')} ${formatBytes(win.size)} · ${t('common.wsl')} ${formatBytes(wsl.size)}`}
-      >
-        {formatBytes(win.size)} / {formatBytes(wsl.size)}
-      </span>
+      <Hint text={`${t('common.windows')} ${formatBytes(win.size)} · ${t('common.wsl')} ${formatBytes(wsl.size)}`} delay={500}>
+        <span className='truncate text-xs tabular-nums'>
+          {formatBytes(win.size)} / {formatBytes(wsl.size)}
+        </span>
+      </Hint>
     )
   return <span className='text-xs tabular-nums'>{formatBytes((win ?? wsl)!.size)}</span>
 }
@@ -243,8 +243,8 @@ function ModifiedCell({ node }: { node: AnnotatedNode }) {
       ? `${t('common.windows')} ${ago(win.mtime)} · ${t('common.wsl')} ${ago(wsl.mtime)}`
       : undefined
   return (
-    <span className='truncate text-xs text-muted-foreground' title={title}>
-      {ago(newest)}
-    </span>
+    <Hint text={title} delay={500}>
+      <span className='truncate text-xs text-muted-foreground'>{ago(newest)}</span>
+    </Hint>
   )
 }

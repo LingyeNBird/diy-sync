@@ -19,6 +19,7 @@ import { ConfirmDialog } from '@/components/confirm-dialog'
 import { PageShell } from '@/components/page-shell'
 import { PathTree } from '@/components/path-tree'
 import { VersionViewer, type Version } from './compare'
+import { Hint } from '@/components/hint'
 
 type TrashList = {
   items: TrashItem[]
@@ -221,9 +222,11 @@ export function Trash({ initialQuery, initialFolder }: { initialQuery?: string; 
                     onSelect={(g) => openGroup(g.key)}
                     isActive={(g) => g.key === open}
                     trailing={(g) => (
-                      <span className='text-muted-foreground' title={timestamp(g.items[0].when)}>
-                        {t('trash.versions', { count: g.items.length })} · {ago(g.items[0].when)}
-                      </span>
+                      <Hint text={timestamp(g.items[0].when)} delay={500}>
+                        <span className='text-muted-foreground'>
+                          {t('trash.versions', { count: g.items.length })} · {ago(g.items[0].when)}
+                        </span>
+                      </Hint>
                     )}
                   />
                 </section>
@@ -269,7 +272,7 @@ export function Trash({ initialQuery, initialFolder }: { initialQuery?: string; 
                           {v.current ? (
                             <span className='text-muted-foreground'>{t('trash.current')}</span>
                           ) : (
-                            <span title={timestamp(v.when!)}>{t('trash.keptAt', { when: timestamp(v.when!) })}</span>
+                            <span>{t('trash.keptAt', { when: timestamp(v.when!) })}</span>
                           )}
                         </div>
                         {!v.current && (

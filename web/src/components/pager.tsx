@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
+import { Hint } from '@/components/hint'
 
 /**
  * "21–40 / 134" with previous / next buttons, for lists that fill the
@@ -46,28 +47,30 @@ export function Pager({
       <span className='me-1 text-xs whitespace-nowrap text-muted-foreground tabular-nums'>
         {t('common.range', { from, to, total })}
       </span>
-      <Button
-        variant='outline'
-        size='icon'
-        className='size-8'
-        disabled={page <= 0}
-        onClick={() => onPage(page - 1)}
-        aria-label={t('common.prevPage')}
-        title={t('common.prevPage')}
-      >
-        <ChevronLeft />
-      </Button>
-      <Button
-        variant='outline'
-        size='icon'
-        className='size-8'
-        disabled={page >= pages - 1}
-        onClick={() => onPage(page + 1)}
-        aria-label={t('common.nextPage')}
-        title={t('common.nextPage')}
-      >
-        <ChevronRight />
-      </Button>
+      <Hint text={t('common.prevPage')}>
+        <Button
+          variant='outline'
+          size='icon'
+          className='size-8'
+          disabled={page <= 0}
+          onClick={() => onPage(page - 1)}
+          aria-label={t('common.prevPage')}
+        >
+          <ChevronLeft />
+        </Button>
+      </Hint>
+      <Hint text={t('common.nextPage')}>
+        <Button
+          variant='outline'
+          size='icon'
+          className='size-8'
+          disabled={page >= pages - 1}
+          onClick={() => onPage(page + 1)}
+          aria-label={t('common.nextPage')}
+        >
+          <ChevronRight />
+        </Button>
+      </Hint>
     </div>
   )
 }

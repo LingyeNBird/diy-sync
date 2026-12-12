@@ -45,6 +45,7 @@ import { ConfirmDialog } from '@/components/confirm-dialog'
 import { PageShell } from '@/components/page-shell'
 import { Pager } from '@/components/pager'
 import { useSize } from '@/hooks/use-size'
+import { Hint } from '@/components/hint'
 
 const DIRECT_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif'])
 
@@ -435,28 +436,26 @@ export function Clipboard() {
             <Switch checked={!paused} onCheckedChange={(on) => void setCapturePaused(!on)} aria-label={t('clipboard.capturing')} />
             <span>{t('clipboard.capturing')}</span>
           </label>
-          <label
-            className='flex cursor-pointer items-center gap-2 rounded-md border bg-card px-3 py-1.5 text-sm'
-            title={t('clipboard.compressHint', { edge: maxEdge })}
-          >
-            <Switch
-              checked={compress}
-              onCheckedChange={(on) => void setCompressMode(on)}
-              aria-label={t('clipboard.compress', { edge: maxEdge })}
-            />
-            <span>{t('clipboard.compress', { edge: maxEdge })}</span>
-          </label>
-          <label
-            className='flex cursor-pointer items-center gap-2 rounded-md border bg-card px-3 py-1.5 text-sm'
-            title={t('clipboard.autoUnselectHint')}
-          >
-            <Switch
-              checked={autoUnselect}
-              onCheckedChange={(on) => void setAutoUnselectMode(on)}
-              aria-label={t('clipboard.autoUnselect')}
-            />
-            <span>{t('clipboard.autoUnselect')}</span>
-          </label>
+          <Hint text={t('clipboard.compressHint', { edge: maxEdge })}>
+            <label className='flex cursor-pointer items-center gap-2 rounded-md border bg-card px-3 py-1.5 text-sm'>
+              <Switch
+                checked={compress}
+                onCheckedChange={(on) => void setCompressMode(on)}
+                aria-label={t('clipboard.compress', { edge: maxEdge })}
+              />
+              <span>{t('clipboard.compress', { edge: maxEdge })}</span>
+            </label>
+          </Hint>
+          <Hint text={t('clipboard.autoUnselectHint')}>
+            <label className='flex cursor-pointer items-center gap-2 rounded-md border bg-card px-3 py-1.5 text-sm'>
+              <Switch
+                checked={autoUnselect}
+                onCheckedChange={(on) => void setAutoUnselectMode(on)}
+                aria-label={t('clipboard.autoUnselect')}
+              />
+              <span>{t('clipboard.autoUnselect')}</span>
+            </label>
+          </Hint>
           <input
             ref={fileInput}
             type='file'
@@ -603,16 +602,17 @@ export function Clipboard() {
                           {item.selected ? t('clipboard.selectedForAi') : t('clipboard.selectForAi')}
                         </Button>
                       </div>
-                      <Button
-                        size='icon'
-                        variant='secondary'
-                        className='absolute end-2 top-2 size-7 opacity-85 shadow-xs hover:bg-destructive hover:text-destructive-foreground'
-                        onClick={() => void removeItem(item.id)}
-                        title={t('clipboard.remove')}
-                        aria-label={t('clipboard.remove')}
-                      >
-                        <Trash2 className='size-3.5' />
-                      </Button>
+                      <Hint text={t('clipboard.remove')}>
+                        <Button
+                          size='icon'
+                          variant='secondary'
+                          className='absolute end-2 top-2 size-7 opacity-85 shadow-xs hover:bg-destructive hover:text-destructive-foreground'
+                          onClick={() => void removeItem(item.id)}
+                          aria-label={t('clipboard.remove')}
+                        >
+                          <Trash2 className='size-3.5' />
+                        </Button>
+                      </Hint>
                     </div>
 
                     {/* Metadata & note */}
@@ -621,14 +621,15 @@ export function Clipboard() {
                         <span className='font-mono text-muted-foreground'>{item.id}</span>
                         <div className='flex items-center gap-1'>
                           {item.lastReadAt && (
-                            <Badge
-                              variant='secondary'
-                              className='h-5 gap-1 px-1.5 text-[10px] font-normal text-emerald-700 dark:text-emerald-300'
-                              title={timestamp(item.lastReadAt)}
-                            >
-                              <Eye className='size-3' />
-                              {t('clipboard.readByAi', { ago: ago(item.lastReadAt) })}
-                            </Badge>
+                            <Hint text={timestamp(item.lastReadAt)} delay={500}>
+                              <Badge
+                                variant='secondary'
+                                className='h-5 gap-1 px-1.5 text-[10px] font-normal text-emerald-700 dark:text-emerald-300'
+                              >
+                                <Eye className='size-3' />
+                                {t('clipboard.readByAi', { ago: ago(item.lastReadAt) })}
+                              </Badge>
+                            </Hint>
                           )}
                           <Badge
                             variant='outline'
@@ -642,17 +643,20 @@ export function Clipboard() {
                         </div>
                       </div>
                       <div className='flex items-center justify-between gap-2 text-xs text-muted-foreground tabular-nums'>
-                        <span
-                          title={
-                            item.originalWidth && item.originalHeight
-                              ? t('clipboard.resizedFrom', { w: item.originalWidth, h: item.originalHeight })
-                              : undefined
-                          }
-                        >
-                          {item.width} × {item.height}
-                          {item.originalWidth && item.originalHeight ? ' ↘' : ''} · {formatBytes(item.size)}
-                        </span>
-                        <span title={timestamp(item.capturedAt)}>{ago(item.capturedAt)}</span>
+                        {item.originalWidth && item.originalHeight ? (
+                          <Hint text={t('clipboard.resizedFrom', { w: item.originalWidth, h: item.originalHeight })} delay={500}>
+                            <span>
+                              {item.width} × {item.height} ↘ · {formatBytes(item.size)}
+                            </span>
+                          </Hint>
+                        ) : (
+                          <span>
+                            {item.width} × {item.height} · {formatBytes(item.size)}
+                          </span>
+                        )}
+                        <Hint text={timestamp(item.capturedAt)} delay={500}>
+                          <span>{ago(item.capturedAt)}</span>
+                        </Hint>
                       </div>
 
                       {isEditing ? (
