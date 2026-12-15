@@ -423,3 +423,66 @@ func TestNoteReadBeforeWrite(t *testing.T) {
 		t.Fatalf("delete group after reading: %d", code)
 	}
 }
+
+func TestNoteMerge(t *testing.T) {
+	s, _ := newNoteServer(t)
+	store := s.notes
+	set := s.NoteSettings()
+
+	a, err := store.create("windows", protocol.NoteCreate{Title: "A", Text: "one"}, nil, set, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := store.create("windows", protocol.NoteCreate{Title: "B", Text: "two"}, nil, set, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Merge two standalone notes into a new group [B, A].
+	g1, err := store.merge(a.ID, b.ID, set, "e1")
+	if err != nil {
+		t.Fatalf("merge note->note: %v", err)
+	}
+	if g1.Kind != protocol.NoteGroup {
+		t.Fatalf("expected group, got %q", g1.Kind)
+	}
+	if len(g1.Children) != 2 || g1.Children[0] != b.ID || g1.Children[1] != a.ID {
+		t.Fatalf("unexpected children: %v", g1.Children)
+	}
+
+	// Create a second group with one child C, then merge g2 into g1.
+	g2, err := store.create("windows", protocol.NoteCreate{Kind: protocol.NoteGroup, Title: "G2"}, nil, set, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := store.create("windows", protocol.NoteCreate{Parent: g2.ID, Title: "C", Text: "three"}, nil, set, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	merged, err := store.merge(g2.ID, g1.ID, set, "e1")
+	if err != nil {
+		t.Fatalf("merge group->group: %v", err)
+	}
+	if merged.ID != g1.ID {
+		t.Fatalf("expected target group %s, got %s", g1.ID, merged.ID)
+	}
+	if len(merged.Children) != 3 || merged.Children[2] != c.ID {
+		t.Fatalf("unexpected merged children: %v", merged.Children)
+	}
+	if _, ok := store.get(g2.ID); ok {
+		t.Fatalf("source group %s should have been removed", g2.ID)
+	}
+
+	// Cross-scope merge must be rejected.
+	instNote, err := store.create("windows", protocol.NoteCreate{
+		Title:       "Inst",
+		Scope:       protocol.NoteScopeInstance,
+		OwnerDevice: "dev-1",
+	}, nil, set, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.merge(instNote.ID, g1.ID, set, "e1"); err == nil {
+		t.Fatal("expected error for cross-scope merge")
+	}
+}

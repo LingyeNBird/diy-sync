@@ -940,6 +940,107 @@ func (n *noteStore) move(id, parent string, index int, editor string) (noteRec, 
 	return r.clone(), nil
 }
 
+// merge combines sourceID into targetID atomically:
+//   - note + note (top-level target): creates a new group containing [target, source]
+//   - note + group: moves source into target group
+//   - group + group: moves all children of source into target group and removes source
+func (n *noteStore) merge(sourceID, targetID string, set NoteSettings, editor string) (noteRec, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	src := n.notes[sourceID]
+	dst := n.notes[targetID]
+	if src == nil || dst == nil {
+		return noteRec{}, errNoteNotFound
+	}
+	if src.ID == dst.ID {
+		return noteRec{}, errors.New("cannot merge a note with itself")
+	}
+	if noteScope(src.Scope) != noteScope(dst.Scope) || src.OwnerDevice != dst.OwnerDevice {
+		return noteRec{}, errors.New("note scope does not match target")
+	}
+
+	var changed []string
+	var result *noteRec
+
+	switch {
+	case src.Kind == protocol.NoteGroup && dst.Kind == protocol.NoteGroup:
+		for _, cid := range slices.Clone(src.Children) {
+			kid := n.notes[cid]
+			if kid == nil {
+				continue
+			}
+			ids, err := n.moveLocked(kid, dst.ID, -1)
+			if err != nil {
+				return noteRec{}, err
+			}
+			changed = append(changed, ids...)
+		}
+		changed = append(changed, n.removeLocked(src)...)
+		result = dst
+
+	case src.Kind != protocol.NoteGroup && dst.Kind == protocol.NoteGroup:
+		ids, err := n.moveLocked(src, dst.ID, -1)
+		if err != nil {
+			return noteRec{}, err
+		}
+		changed = append(changed, ids...)
+		result = dst
+
+	case src.Kind != protocol.NoteGroup && dst.Kind != protocol.NoteGroup:
+		if dst.Parent != "" {
+			return noteRec{}, errors.New("target note is already inside a group")
+		}
+		if len(n.notes) >= maxNotes {
+			return noteRec{}, fmt.Errorf("at most %d notes", maxNotes)
+		}
+		color := dst.Color
+		if color == "" {
+			color = set.Color
+		}
+		now := time.Now().UTC()
+		g := &noteRec{
+			Note: protocol.Note{
+				ID:          n.nextID("n"),
+				Kind:        protocol.NoteGroup,
+				Scope:       noteScope(dst.Scope),
+				OwnerDevice: dst.OwnerDevice,
+				Origin:      "windows",
+				Created:     now,
+			},
+			Open:    dst.Open || src.Open,
+			Topmost: dst.Topmost || src.Topmost,
+			Color:   color,
+			Bounds:  dst.Bounds,
+		}
+		g.touch()
+		n.notes[g.ID] = g
+		n.order = append(n.order, g.ID)
+		n.fseq++
+		n.focus[g.ID] = n.fseq
+		changed = append(changed, g.ID)
+
+		ids1, err := n.moveLocked(dst, g.ID, -1)
+		if err != nil {
+			return noteRec{}, err
+		}
+		ids2, err := n.moveLocked(src, g.ID, -1)
+		if err != nil {
+			return noteRec{}, err
+		}
+		changed = append(changed, ids1...)
+		changed = append(changed, ids2...)
+		result = g
+
+	default:
+		return noteRec{}, errors.New("cannot merge a group into a single note")
+	}
+
+	n.saveLocked()
+	slices.Sort(changed)
+	n.notifyLocked(editor, slices.Compact(changed)...)
+	return result.clone(), nil
+}
+
 // moveLocked does the move and returns the notes that changed.
 func (n *noteStore) moveLocked(r *noteRec, parent string, index int) ([]string, error) {
 	id := r.ID

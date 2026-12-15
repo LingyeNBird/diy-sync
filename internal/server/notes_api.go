@@ -295,6 +295,22 @@ func (s *Server) apiNoteMove(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, s.panelNote(rec))
 }
 
+func (s *Server) apiNoteMerge(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		SourceID string `json:"sourceId"`
+		TargetID string `json:"targetId"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	rec, err := s.notes.merge(req.SourceID, req.TargetID, s.NoteSettings(), r.Header.Get(editorHeader))
+	if err != nil {
+		noteErr(w, err)
+		return
+	}
+	writeJSON(w, s.panelNote(rec))
+}
+
 // apiNotesBatch changes the notes selected in the panel at once.
 func (s *Server) apiNotesBatch(w http.ResponseWriter, r *http.Request) {
 	var req noteBatch
