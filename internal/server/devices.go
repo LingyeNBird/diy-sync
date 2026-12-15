@@ -17,10 +17,11 @@ import (
 // Device is a client the server has seen (a "connection" in the panel).
 type Device struct {
 	ID          string          `json:"id"`
-	Name        string          `json:"name"`              // the connection name (chosen by the admin when pairing)
-	Hostname    string          `json:"hostname"`          // what the client reports
-	NameSet     bool            `json:"nameSet,omitempty"` // the admin named it: hello must not rename it
+	Name        string          `json:"name"`                  // the connection name (chosen by the admin when pairing)
+	Hostname    string          `json:"hostname"`              // what the client reports
+	NameSet     bool            `json:"nameSet,omitempty"`     // the admin named it: hello must not rename it
 	Distro      string          `json:"distro"`
+	WSLInstance string          `json:"wslInstance,omitempty"` // $WSL_DISTRO_NAME reported by client or set by host
 	Version     string          `json:"version"`
 	NetworkMode string          `json:"networkMode"`
 	Address     string          `json:"address"`
@@ -116,6 +117,9 @@ func (r *registry) hello(id, remote string, h protocol.Hello) {
 	defer r.mu.Unlock()
 	d := r.get(id)
 	d.Hostname, d.Distro, d.Version, d.NetworkMode = h.Name, h.Distro, h.Version, h.NetworkMode
+	if h.WSLInstance != "" {
+		d.WSLInstance = h.WSLInstance
+	}
 	d.Warnings = h.Warnings
 	d.Caps = h.Caps
 	if !reflect.DeepEqual(d.Git, h.Git) {
@@ -157,12 +161,88 @@ func (r *registry) rename(id, name string) bool {
 
 // pair records an approved client.
 func (r *registry) pair(id, name, distro, address, refreshHash string) {
+	r.pairWithInstance(id, name, distro, "", address, refreshHash)
+}
+
+// pairWithInstance records an approved client along with its optional WSL
+// instance name ($WSL_DISTRO_NAME).
+func (r *registry) pairWithInstance(id, name, distro, wslInstance, address, refreshHash string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	d := r.get(id)
 	d.Name, d.Distro, d.Address = name, distro, address
+	if wslInstance != "" {
+		d.WSLInstance = wslInstance
+	}
 	d.RefreshHash, d.PairedAt, d.Revoked, d.NameSet = refreshHash, time.Now(), false, true
 	r.saveLocked()
+}
+
+// findByWSLInstance returns a non-revoked device registered for wslInstance.
+func (r *registry) findByWSLInstance(wslInstance string) (Device, bool) {
+	if wslInstance == "" {
+		return Device{}, false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, d := range r.devs {
+		if !d.Revoked && d.WSLInstance == wslInstance {
+			return *d, true
+		}
+	}
+	return Device{}, false
+}
+
+// resolveDevices returns matching device IDs for a deviceId and/or wslInstance.
+func (r *registry) resolveDevices(deviceID, wslInstance string) []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	seen := map[string]bool{}
+	var out []string
+	if deviceID != "" {
+		seen[deviceID] = true
+		out = append(out, deviceID)
+	}
+	if wslInstance != "" {
+		for _, d := range r.devs {
+			if d.Revoked {
+				continue
+			}
+			if d.WSLInstance == wslInstance && !seen[d.ID] {
+				seen[d.ID] = true
+				out = append(out, d.ID)
+			}
+		}
+	}
+	return out
+}
+
+// markOffline marks a device as immediately offline (e.g. when the host stops
+// its WSL instance).
+func (r *registry) markOffline(id string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	d := r.devs[id]
+	if d == nil {
+		return false
+	}
+	wasOnline := time.Since(d.LastSeen) < onlineWindow
+	d.LastSeen = time.Time{}
+	r.dirty = true
+	if wasOnline {
+		r.ev.add(Event{Kind: "disconnect", Level: "warn", ConnectionID: d.ID, Code: "disconnected",
+			Params: map[string]any{"name": d.Name}})
+	}
+	return wasOnline
+}
+
+func (r *registry) wslInstance(id string) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if d := r.devs[id]; d != nil {
+		return d.WSLInstance
+	}
+	return ""
 }
 
 // rotateRefresh swaps a valid refresh token for the next one.

@@ -28,6 +28,7 @@
 //	PATCH /notes/{id}                      ← NoteUpdate (own notes and notes the user assigned)
 //	POST /notes/{id}/images                ← image body (appended to an image note)
 //	DELETE /notes/{id}                     (own notes only)
+//	POST /notify                           ← NotifyRequest (desktop toast & host notification)
 package protocol
 
 import (
@@ -118,8 +119,9 @@ type TreeReport struct {
 
 // Hello tells the server who the client is. Sent at start and every round.
 type Hello struct {
-	Name        string         `json:"name"`   // hostname
-	Distro      string         `json:"distro"` // e.g. "Ubuntu 24.04.1 LTS"
+	Name        string         `json:"name"`                  // hostname
+	Distro      string         `json:"distro"`                // e.g. "Ubuntu 24.04.1 LTS"
+	WSLInstance string         `json:"wslInstance,omitempty"` // $WSL_DISTRO_NAME, e.g. "Ubuntu-24.04"
 	Version     string         `json:"version"`
 	NetworkMode string         `json:"networkMode"`        // WSL networking: nat | mirrored | bridged
 	Warnings    []string       `json:"warnings,omitempty"` // e.g. "watch-limit"
@@ -431,6 +433,13 @@ const (
 	NoteViewHTML     = "html"
 )
 
+// Note scopes: global notes are visible to all paired WSL instances; instance
+// notes are isolated to a single OwnerDevice.
+const (
+	NoteScopeGlobal   = "global"
+	NoteScopeInstance = "instance"
+)
+
 // Note is a sticky note on the Windows desktop.
 type Note struct {
 	ID     string `json:"id"`
@@ -439,6 +448,9 @@ type Note struct {
 	View   string `json:"view,omitempty"`   // text notes: plain | markdown | html
 	Text   string `json:"text,omitempty"`   // text notes; left out of lists
 	Parent string `json:"parent,omitempty"` // the group it is in
+	// Scope: "global" (default / legacy) or "instance" (isolated to OwnerDevice).
+	Scope       string `json:"scope,omitempty"`
+	OwnerDevice string `json:"ownerDevice,omitempty"`
 	// Children are a group's notes, in tab order.
 	Children []string    `json:"children,omitempty"`
 	Images   []NoteImage `json:"images,omitempty"`
@@ -480,11 +492,13 @@ type NoteList struct {
 // NoteCreate makes a note. Kind defaults to text, or to images when images
 // are sent along.
 type NoteCreate struct {
-	Kind   string `json:"kind,omitempty"`
-	Title  string `json:"title,omitempty"`
-	View   string `json:"view,omitempty"`
-	Text   string `json:"text,omitempty"`
-	Parent string `json:"parent,omitempty"` // add to this group
+	Kind        string `json:"kind,omitempty"`
+	Title       string `json:"title,omitempty"`
+	View        string `json:"view,omitempty"`
+	Text        string `json:"text,omitempty"`
+	Parent      string `json:"parent,omitempty"`      // add to this group
+	Scope       string `json:"scope,omitempty"`       // global | instance
+	OwnerDevice string `json:"ownerDevice,omitempty"` // panel/host only: owner device for instance scope
 }
 
 // NoteUpdate changes a note; nil fields stay as they are. Append adds text
@@ -496,4 +510,13 @@ type NoteUpdate struct {
 	Text   *string `json:"text,omitempty"`
 	Append *string `json:"append,omitempty"`
 	Rev    uint64  `json:"rev,omitempty"`
+}
+
+// ---------------------------------------------------------------- notifications
+
+// NotifyRequest sends a desktop & host notification from a WSL client.
+type NotifyRequest struct {
+	Title string `json:"title,omitempty"`
+	Body  string `json:"body"`
+	Level string `json:"level,omitempty"` // info | success | warn | error
 }

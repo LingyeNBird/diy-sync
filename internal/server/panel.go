@@ -34,9 +34,10 @@ import (
 // ---------------------------------------------------------------- auth
 
 const (
-	sessionCookie = "fdsync_session"
-	sessionTTL    = 12 * time.Hour
-	csrfHeader    = "X-CSRF-Token"
+	sessionCookie   = "fdsync_session"
+	sessionTTL      = 12 * time.Hour
+	csrfHeader      = "X-CSRF-Token"
+	hostTokenHeader = "X-Host-Token"
 )
 
 type session struct {
@@ -126,13 +127,34 @@ func allowedHost(host string) bool {
 
 // ---------------------------------------------------------------- handler
 
+func (s *Server) isHostRequest(r *http.Request) bool {
+	if s.cfg.HostToken == "" || !isLoopback(r.RemoteAddr) {
+		return false
+	}
+	got := r.Header.Get(hostTokenHeader)
+	return got != "" && subtle.ConstantTimeCompare([]byte(got), []byte(s.cfg.HostToken)) == 1
+}
+
 // PanelHandler serves the management panel and its API.
 func (s *Server) PanelHandler() http.Handler {
 	mux := http.NewServeMux()
 	a := s.panel
 	open := func(h http.HandlerFunc) http.HandlerFunc { return h }
+	hostAuthed := func(h http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if !s.isHostRequest(r) {
+				writeErr(w, http.StatusForbidden, errors.New("host token required"))
+				return
+			}
+			h(w, r)
+		}
+	}
 	authed := func(h http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
+			if s.isHostRequest(r) {
+				h(w, r)
+				return
+			}
 			ss := a.current(r)
 			if ss == nil || ss.notesOnly {
 				writeErr(w, http.StatusUnauthorized, errors.New("sign in first"))
@@ -148,6 +170,10 @@ func (s *Server) PanelHandler() http.Handler {
 	// The note API also takes a note window's session (notes only).
 	notesAuthed := func(h http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
+			if s.isHostRequest(r) {
+				h(w, r)
+				return
+			}
 			ss := a.current(r)
 			if ss == nil {
 				writeErr(w, http.StatusUnauthorized, errors.New("sign in first"))
@@ -160,6 +186,10 @@ func (s *Server) PanelHandler() http.Handler {
 			h(w, r)
 		}
 	}
+	mux.HandleFunc("POST /api/host/issue-credentials", hostAuthed(s.apiHostIssueCredentials))
+	mux.HandleFunc("POST /api/host/instance-state", hostAuthed(s.apiHostInstanceState))
+	mux.HandleFunc("POST /api/host/shutdown", hostAuthed(s.apiHostShutdown))
+	mux.HandleFunc("GET /api/events", authed(s.apiEvents))
 	mux.HandleFunc("GET /api/notes/enter", open(s.apiNoteEnter))
 	mux.HandleFunc("GET /api/notes/session", notesAuthed(s.apiNoteSession))
 	mux.HandleFunc("GET /api/notes/events", notesAuthed(s.apiNoteEvents))
@@ -292,7 +322,7 @@ func (g *gzipWriter) Write(b []byte) (int, error) { return g.zw.Write(b) }
 func gzipped(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/api/content" || strings.HasPrefix(r.URL.Path, "/api/clipboard/") ||
-			r.URL.Path == "/api/notes/events" || strings.Contains(r.URL.Path, "/images/") || !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+			r.URL.Path == "/api/notes/events" || r.URL.Path == "/api/events" || strings.Contains(r.URL.Path, "/images/") || !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
 			h.ServeHTTP(w, r)
 			return
 		}
@@ -432,6 +462,7 @@ func (s *Server) apiOverview(w http.ResponseWriter, _ *http.Request) {
 		ID          string              `json:"id"`
 		Name        string              `json:"name"`
 		Distro      string              `json:"distro"`
+		WSLInstance string              `json:"wslInstance,omitempty"`
 		Address     string              `json:"address"`
 		Online      bool                `json:"online"`
 		LastSeen    time.Time           `json:"lastSeen"`
@@ -470,7 +501,7 @@ func (s *Server) apiOverview(w http.ResponseWriter, _ *http.Request) {
 		if warn == nil {
 			warn = []string{}
 		}
-		conns = append(conns, conn{d.ID, d.Name, d.Distro, d.Address, online(d), d.LastSeen, d.Version, mode, pairedAt, up, down, d.RefreshHash != "", d.Hostname, warn, d.Git,
+		conns = append(conns, conn{d.ID, d.Name, d.Distro, d.WSLInstance, d.Address, online(d), d.LastSeen, d.Version, mode, pairedAt, up, down, d.RefreshHash != "", d.Hostname, warn, d.Git,
 			slices.Contains(d.Caps, protocol.CapUpgrade), s.upgs.running(d.ID)})
 	}
 

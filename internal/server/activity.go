@@ -36,6 +36,7 @@ type activity struct {
 	seq    uint64
 	events []Event // oldest first, at most eventRing
 	audit  string  // path of audit.log; "" = none
+	onAdd  func(Event)
 }
 
 func newActivity(dataDir string) *activity {
@@ -61,6 +62,10 @@ func (a *activity) add(e Event) {
 	}
 	if e.Admin && a.audit != "" {
 		a.appendAudit(e)
+	}
+	fn := a.onAdd
+	if fn != nil {
+		go fn(e)
 	}
 }
 

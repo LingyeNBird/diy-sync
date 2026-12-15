@@ -63,6 +63,13 @@ type clipboardStore struct {
 	paused        bool
 	seq           uint64
 	items         []*clipboardEntry // newest first
+	onChange      func()
+}
+
+func (c *clipboardStore) fireChange() {
+	if c.onChange != nil {
+		go c.onChange()
+	}
 }
 
 func newClipboardStore(cfg ...ClipboardConfig) *clipboardStore {
@@ -332,6 +339,7 @@ func (c *clipboardStore) addDecoded(img image.Image, pngBytes []byte, origW, ori
 	}
 	c.items = append([]*clipboardEntry{entry}, c.items...)
 	c.evictLocked()
+	c.fireChange()
 	return entry.ClipboardItem, true, nil
 }
 
@@ -417,6 +425,7 @@ func (c *clipboardStore) update(id string, selected *bool, note *string) (protoc
 		if note != nil {
 			it.Note = trimNote(*note)
 		}
+		c.fireChange()
 		return it.ClipboardItem, nil
 	}
 	return protocol.ClipboardItem{}, errClipNotFound
@@ -428,6 +437,7 @@ func (c *clipboardStore) delete(id string) bool {
 	for i, it := range c.items {
 		if it.ID == id {
 			c.items = append(c.items[:i], c.items[i+1:]...)
+			c.fireChange()
 			return true
 		}
 	}
@@ -439,6 +449,7 @@ func (c *clipboardStore) clear(onlyUnselected bool) {
 	defer c.mu.Unlock()
 	if !onlyUnselected {
 		c.items = nil
+		c.fireChange()
 		return
 	}
 	kept := c.items[:0]
@@ -448,6 +459,7 @@ func (c *clipboardStore) clear(onlyUnselected bool) {
 		}
 	}
 	c.items = kept
+	c.fireChange()
 }
 
 func (c *clipboardStore) unselectAll() {
@@ -456,6 +468,7 @@ func (c *clipboardStore) unselectAll() {
 	for _, it := range c.items {
 		it.Selected = false
 	}
+	c.fireChange()
 }
 
 var errClipNotFound = errors.New("no such clipboard image")

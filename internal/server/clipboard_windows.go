@@ -499,6 +499,19 @@ func (b *winClipboardBridge) onWSLText(text string, log *slog.Logger) error {
 	return nil
 }
 
+// onWSLNotify shows a native Windows toast notification sent from WSL via `fdsync notify`.
+func (b *winClipboardBridge) onWSLNotify(title, body string, log *slog.Logger) {
+	if b.toast != nil {
+		xmlPayload := buildToastXML(title, body, "", "", "")
+		if err := b.toast.show(xmlPayload); err == nil {
+			return
+		} else if log != nil {
+			log.Warn("winrt notify toast failed; falling back to balloon", "err", err)
+		}
+	}
+	b.postNotification(&notifyPayload{title: title, body: body})
+}
+
 func (b *winClipboardBridge) postNotification(p *notifyPayload) {
 	b.mu.Lock()
 	b.pending = p

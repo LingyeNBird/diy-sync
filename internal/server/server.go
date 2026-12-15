@@ -80,6 +80,8 @@ type Config struct {
 	// Restart stops the server so main starts the (upgraded) exe again;
 	// nil = upgrading from the panel isn't possible.
 	Restart      func()        `json:"-"`
+	Shutdown     func()        `json:"-"` // called by POST /api/host/shutdown
+	HostToken    string        `json:"-"` // loopback-only X-Host-Token for trusted local hosts
 	DataDir      string        `json:"-"`
 	ScanDelay    time.Duration `json:"-"` // watcher batching; default 1 s
 	RescanPeriod time.Duration `json:"-"` // full rescan of watched folders; default 60 min
@@ -114,6 +116,7 @@ type Server struct {
 	clip    *clipboardStore
 	clipWin *winClipboardBridge
 	notes   *noteStore
+	events  *eventHub
 	cert    tls.Certificate
 	fp      string // certificate fingerprint, "" without TLS
 
@@ -156,11 +159,20 @@ func New(cfg Config, log *slog.Logger) (*Server, error) {
 	s.drops = newGitDrops()
 	s.clip = newClipboardStore(cfg.Clipboard)
 	s.clipWin = newWinClipboardBridge()
+	s.events = newEventHub()
 	notesDir := ""
 	if cfg.DataDir != "" {
 		notesDir = filepath.Join(cfg.DataDir, "notes")
 	}
 	s.notes = openNoteStore(notesDir, log)
+	s.clip.onChange = func() { s.events.publish("clipboard", nil) }
+	s.notes.onChange = func(ids []string) { s.events.publish("notes", map[string]any{"ids": ids}) }
+	s.ev.onAdd = func(e Event) {
+		if e.Kind == "notify" {
+			return // already published with full NotifyEvent payload
+		}
+		s.events.publish("overview", map[string]any{"kind": e.Kind, "code": e.Code, "connectionId": e.ConnectionID})
+	}
 	if !cfg.PlainHTTP && cfg.DataDir != "" {
 		if s.cert, s.fp, err = LoadOrCreateCert(cfg.DataDir); err != nil {
 			return nil, fmt.Errorf("certificate: %w", err)
@@ -342,7 +354,10 @@ func (s *Server) Run(ctx context.Context) error {
 		tlsOn = true
 	}
 	psrv := &http.Server{Handler: s.PanelHandler(), ReadHeaderTimeout: 10 * time.Second}
-	psrv.RegisterOnShutdown(s.notes.closeSubs) // event streams would hold the shutdown up
+	psrv.RegisterOnShutdown(func() {
+		s.notes.closeSubs()
+		s.events.close()
+	}) // event streams would hold the shutdown up
 	go func() {
 		<-ctx.Done()
 		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -512,6 +527,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PATCH "+p+"/notes/{id}", s.handleNoteUpdate)
 	mux.HandleFunc("POST "+p+"/notes/{id}/images", s.handleNoteAddImage)
 	mux.HandleFunc("DELETE "+p+"/notes/{id}", s.handleNoteDelete)
+	mux.HandleFunc("POST "+p+"/notify", s.handleNotify)
 	authed := s.auth(mux)
 	// Pairing and token refresh are how a client gets credentials: no auth.
 	open := http.NewServeMux()

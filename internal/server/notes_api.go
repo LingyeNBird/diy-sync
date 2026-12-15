@@ -127,13 +127,20 @@ func noteErr(w http.ResponseWriter, err error) {
 // panelNote is a note as the panel and note windows see it.
 type panelNote struct {
 	noteRec
-	OriginName string `json:"originName,omitempty"`
+	OriginName       string `json:"originName,omitempty"`
+	OwnerName        string `json:"ownerName,omitempty"`
+	OwnerWSLInstance string `json:"ownerWslInstance,omitempty"`
 }
 
 func (s *Server) panelNote(r noteRec) panelNote {
+	r.Scope = noteScope(r.Scope)
 	p := panelNote{noteRec: r}
 	if dev, ok := strings.CutPrefix(r.Origin, "wsl:"); ok {
 		p.OriginName = s.reg.name(dev)
+	}
+	if r.OwnerDevice != "" {
+		p.OwnerName = s.reg.name(r.OwnerDevice)
+		p.OwnerWSLInstance = s.reg.wslInstance(r.OwnerDevice)
 	}
 	return p
 }
@@ -164,14 +171,35 @@ func (s *Server) apiNoteSession(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"csrf": ss.csrf, "settings": s.NoteSettings()})
 }
 
-// apiNotes lists every note for the management page (text cut to a preview).
-func (s *Server) apiNotes(w http.ResponseWriter, _ *http.Request) {
+// apiNotes lists notes for the management page (text cut to a preview).
+// Optional query filters: ?scope=global|instance, ?device=<id>, ?wslInstance=<name>.
+func (s *Server) apiNotes(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	scopeFilter := strings.TrimSpace(q.Get("scope"))
+	deviceFilter := strings.TrimSpace(q.Get("device"))
+	wslFilter := strings.TrimSpace(q.Get("wslInstance"))
+	var allowedDevices map[string]bool
+	if deviceFilter != "" || wslFilter != "" {
+		allowedDevices = map[string]bool{}
+		for _, id := range s.reg.resolveDevices(deviceFilter, wslFilter) {
+			allowedDevices[id] = true
+		}
+	}
 	list := s.notes.list()
 	out := make([]panelNote, 0, len(list))
-	for _, r := range list {
-		r.Preview = preview(r.Text)
-		r.Text = ""
-		out = append(out, s.panelNote(r))
+	for _, rec := range list {
+		sc := noteScope(rec.Scope)
+		if scopeFilter != "" && sc != scopeFilter {
+			continue
+		}
+		if allowedDevices != nil {
+			if sc != protocol.NoteScopeInstance || !allowedDevices[rec.OwnerDevice] {
+				continue
+			}
+		}
+		rec.Preview = preview(rec.Text)
+		rec.Text = ""
+		out = append(out, s.panelNote(rec))
 	}
 	writeJSON(w, map[string]any{"notes": out, "settings": s.NoteSettings()})
 }
@@ -418,8 +446,24 @@ type clientAccess struct {
 
 func (a clientAccess) own(r *noteRec) bool { return r.Origin == "wsl:"+a.dev }
 
+func (a clientAccess) scopeVisible(r *noteRec) bool {
+	if noteScope(r.Scope) == protocol.NoteScopeInstance {
+		return a.dev != "" && r.OwnerDevice == a.dev
+	}
+	return true
+}
+
 func (a clientAccess) visible(r, parent *noteRec) bool {
-	return !r.Private && (parent == nil || !parent.Private)
+	if r.Private || (parent != nil && parent.Private) {
+		return false
+	}
+	if !a.scopeVisible(r) {
+		return false
+	}
+	if parent != nil && !a.scopeVisible(parent) {
+		return false
+	}
+	return true
 }
 
 func (a clientAccess) writable(r, parent *noteRec) bool {
@@ -450,6 +494,7 @@ func (a clientAccess) del(r, parent *noteRec) error {
 
 func (s *Server) clientNote(r noteRec, parent *noteRec, a clientAccess) protocol.Note {
 	n := r.Note
+	n.Scope = noteScope(n.Scope)
 	n.Writable = a.writable(&r, parent)
 	open := r.Open // noteRec.Open, the window; a note in a group shows in its group's
 	if parent != nil {
@@ -486,6 +531,11 @@ func (s *Server) handleNotes(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	scopeFilter := strings.TrimSpace(r.URL.Query().Get("scope"))
+	if scopeFilter != "" && !validNoteScope(scopeFilter) {
+		writeErr(w, http.StatusBadRequest, fmt.Errorf("scope %q: want global or instance", scopeFilter))
+		return
+	}
 	all := s.notes.list()
 	byID := make(map[string]*noteRec, len(all))
 	for i := range all {
@@ -495,6 +545,9 @@ func (s *Server) handleNotes(w http.ResponseWriter, r *http.Request) {
 	for _, rec := range all {
 		parent := byID[rec.Parent]
 		if !a.visible(&rec, parent) {
+			continue
+		}
+		if scopeFilter != "" && noteScope(rec.Scope) != scopeFilter {
 			continue
 		}
 		rec.Children = visibleChildren(rec.Children, byID, a, &rec)
@@ -625,6 +678,19 @@ func (s *Server) handleNoteCreate(w http.ResponseWriter, r *http.Request) {
 	if req.Parent != "" {
 		if _, _, _, ok := s.clientLookup(w, req.Parent, a); !ok {
 			return
+		}
+		// Child inherits group scope & owner.
+		req.Scope = ""
+		req.OwnerDevice = ""
+	} else {
+		// Clients default to instance-scoped notes unless --global is requested.
+		if req.Scope == "" {
+			req.Scope = protocol.NoteScopeInstance
+		}
+		if req.Scope == protocol.NoteScopeInstance {
+			req.OwnerDevice = a.dev
+		} else {
+			req.OwnerDevice = ""
 		}
 	}
 	rec, err := s.notes.create("wsl:"+a.dev, req, imgs, s.NoteSettings(), a.write, "")

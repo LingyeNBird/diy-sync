@@ -11,8 +11,10 @@ import (
 )
 
 type winClipboardBridge struct {
-	mu       sync.Mutex
-	lastText string // stored in memory for testing on Linux
+	mu              sync.Mutex
+	lastText        string // stored in memory for testing on Linux
+	lastNotifyTitle string
+	lastNotifyBody  string
 }
 
 func newWinClipboardBridge() *winClipboardBridge { return &winClipboardBridge{} }
@@ -26,4 +28,11 @@ func (b *winClipboardBridge) onWSLText(text string, _ *slog.Logger) error {
 	b.lastText = text
 	b.mu.Unlock()
 	return nil
+}
+
+func (b *winClipboardBridge) onWSLNotify(title, body string, _ *slog.Logger) {
+	b.mu.Lock()
+	b.lastNotifyTitle = title
+	b.lastNotifyBody = body
+	b.mu.Unlock()
 }

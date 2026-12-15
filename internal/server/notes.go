@@ -126,6 +126,17 @@ func validNoteView(v string) bool {
 	return v == protocol.NoteViewPlain || v == protocol.NoteViewMarkdown || v == protocol.NoteViewHTML
 }
 
+func noteScope(scope string) string {
+	if scope == protocol.NoteScopeInstance {
+		return protocol.NoteScopeInstance
+	}
+	return protocol.NoteScopeGlobal
+}
+
+func validNoteScope(scope string) bool {
+	return scope == "" || scope == protocol.NoteScopeGlobal || scope == protocol.NoteScopeInstance
+}
+
 // cleanFont keeps a CSS font-family list harmless: it ends up in style sheets.
 func cleanFont(s string) string {
 	s = strings.Map(func(r rune) rune {
@@ -201,12 +212,14 @@ type noteEvent struct {
 // noteChange is a change from the panel or a note window.
 type noteChange struct {
 	protocol.NoteUpdate
-	Private  *bool   `json:"private,omitempty"`
-	Assigned *bool   `json:"assigned,omitempty"`
-	Open     *bool   `json:"open,omitempty"`
-	Topmost  *bool   `json:"topmost,omitempty"`
-	Color    *string `json:"color,omitempty"`
-	Focus    bool    `json:"focus,omitempty"` // bring the window to the front
+	Private     *bool   `json:"private,omitempty"`
+	Assigned    *bool   `json:"assigned,omitempty"`
+	Open        *bool   `json:"open,omitempty"`
+	Topmost     *bool   `json:"topmost,omitempty"`
+	Color       *string `json:"color,omitempty"`
+	Scope       *string `json:"scope,omitempty"`
+	OwnerDevice *string `json:"ownerDevice,omitempty"`
+	Focus       bool    `json:"focus,omitempty"` // bring the window to the front
 }
 
 // notePNG is a checked image, stored as PNG.
@@ -266,6 +279,10 @@ type noteStore struct {
 	// what the user changed without having seen it. In memory: after a
 	// restart, clients read again before they write.
 	seen map[string]map[string]uint64
+	// suspended: device IDs whose WSL instance is currently stopped; their
+	// instance-scoped desktop sticky note windows are hidden until resumed.
+	suspended map[string]bool
+	onChange  func(ids []string)
 }
 
 type noteFile struct {
@@ -276,7 +293,7 @@ type noteFile struct {
 func openNoteStore(dir string, log *slog.Logger) *noteStore {
 	n := &noteStore{dir: dir, log: log, notes: map[string]*noteRec{}, mem: map[string][]byte{},
 		focus: map[string]uint64{}, subs: map[chan noteEvent]struct{}{}, hosts: map[chan struct{}]struct{}{},
-		tokens: map[string]time.Time{}, seen: map[string]map[string]uint64{}}
+		tokens: map[string]time.Time{}, seen: map[string]map[string]uint64{}, suspended: map[string]bool{}}
 	if dir == "" {
 		return n
 	}
@@ -347,6 +364,40 @@ func (n *noteStore) notifyLocked(editor string, ids ...string) {
 		default:
 		}
 	}
+	if fn := n.onChange; fn != nil {
+		cp := slices.Clone(ids)
+		go fn(cp)
+	}
+}
+
+// setDeviceSuspended hides or restores instance-scoped desktop sticky note
+// windows belonging to deviceID without changing each note's persisted Open state.
+func (n *noteStore) setDeviceSuspended(deviceID string, suspended bool) bool {
+	if deviceID == "" {
+		return false
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	prev := n.suspended[deviceID]
+	if prev == suspended {
+		return false
+	}
+	if suspended {
+		n.suspended[deviceID] = true
+	} else {
+		delete(n.suspended, deviceID)
+	}
+	var ids []string
+	for _, id := range n.order {
+		r := n.notes[id]
+		if r.Parent == "" && noteScope(r.Scope) == protocol.NoteScopeInstance && r.OwnerDevice == deviceID {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) > 0 {
+		n.notifyLocked("", ids...)
+	}
+	return true
 }
 
 func (n *noteStore) subscribe() (chan noteEvent, func()) {
@@ -481,11 +532,28 @@ func (n *noteStore) createAt(origin string, c protocol.NoteCreate, imgs []notePN
 	if kind != protocol.NoteText {
 		view = ""
 	}
+	if !validNoteScope(c.Scope) {
+		return noteRec{}, fmt.Errorf("scope %q: want global or instance", c.Scope)
+	}
 
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if len(n.notes) >= maxNotes {
 		return noteRec{}, fmt.Errorf("at most %d notes", maxNotes)
+	}
+	scope := noteScope(c.Scope)
+	ownerDevice := strings.TrimSpace(c.OwnerDevice)
+	if scope == protocol.NoteScopeInstance {
+		if ownerDevice == "" {
+			if dev, ok := strings.CutPrefix(origin, "wsl:"); ok {
+				ownerDevice = dev
+			}
+		}
+		if ownerDevice == "" {
+			return noteRec{}, errors.New("instance-scoped notes require ownerDevice")
+		}
+	} else {
+		ownerDevice = ""
 	}
 	var parent *noteRec
 	if c.Parent != "" {
@@ -504,10 +572,20 @@ func (n *noteStore) createAt(origin string, c protocol.NoteCreate, imgs []notePN
 				return noteRec{}, err
 			}
 		}
+		// Child notes always inherit their group's scope and owner.
+		pScope := noteScope(parent.Scope)
+		if c.Scope != "" && c.Scope != pScope {
+			return noteRec{}, errors.New("note scope does not match target group")
+		}
+		if c.OwnerDevice != "" && c.OwnerDevice != parent.OwnerDevice {
+			return noteRec{}, errors.New("note owner does not match target group")
+		}
+		scope = pScope
+		ownerDevice = parent.OwnerDevice
 	}
 	now := time.Now().UTC()
 	r := &noteRec{Note: protocol.Note{ID: n.nextID("n"), Kind: kind, Title: trimTitle(c.Title), View: view, Text: c.Text,
-		Parent: c.Parent, Origin: origin, Created: now}, Open: true, Topmost: set.Topmost, Color: set.Color}
+		Parent: c.Parent, Scope: scope, OwnerDevice: ownerDevice, Origin: origin, Created: now}, Open: true, Topmost: set.Topmost, Color: set.Color}
 	if c.Parent == "" {
 		r.Bounds = at
 	}
@@ -619,8 +697,42 @@ func (n *noteStore) update(id string, ch noteChange, check noteCheck, editor str
 			return noteRec{}, fmt.Errorf("unknown color %q", *ch.Color)
 		}
 	}
+	newScope := noteScope(r.Scope)
+	newOwner := r.OwnerDevice
+	scopeUpdate := ch.Scope != nil || ch.OwnerDevice != nil
+	if scopeUpdate {
+		if r.Parent != "" {
+			return noteRec{}, errors.New("change scope on the group, or move the note out of the group first")
+		}
+		if ch.Scope != nil {
+			if !validNoteScope(*ch.Scope) {
+				return noteRec{}, fmt.Errorf("scope %q: want global or instance", *ch.Scope)
+			}
+			newScope = noteScope(*ch.Scope)
+		}
+		if ch.OwnerDevice != nil {
+			newOwner = strings.TrimSpace(*ch.OwnerDevice)
+		}
+		if newScope == protocol.NoteScopeInstance {
+			if newOwner == "" {
+				return noteRec{}, errors.New("instance-scoped notes require ownerDevice")
+			}
+		} else {
+			newOwner = ""
+		}
+	}
 
 	content := false
+	changedIDs := []string{r.ID}
+	if scopeUpdate && (newScope != noteScope(r.Scope) || newOwner != r.OwnerDevice) {
+		r.Scope = newScope
+		r.OwnerDevice = newOwner
+		for _, k := range n.childrenLocked(r) {
+			k.Scope = newScope
+			k.OwnerDevice = newOwner
+			changedIDs = append(changedIDs, k.ID)
+		}
+	}
 	if ch.Title != nil && trimTitle(*ch.Title) != r.Title {
 		r.Title = trimTitle(*ch.Title)
 		content = true
@@ -662,7 +774,7 @@ func (n *noteStore) update(id string, ch noteChange, check noteCheck, editor str
 		r.touch()
 	}
 	n.saveLocked()
-	n.notifyLocked(editor, r.ID)
+	n.notifyLocked(editor, changedIDs...)
 	return r.clone(), nil
 }
 
@@ -842,6 +954,9 @@ func (n *noteStore) moveLocked(r *noteRec, parent string, index int) ([]string, 
 		if r.Kind == protocol.NoteGroup {
 			return nil, errors.New("a group can't be in a group")
 		}
+		if noteScope(r.Scope) != noteScope(to.Scope) || r.OwnerDevice != to.OwnerDevice {
+			return nil, errors.New("note scope does not match target group")
+		}
 	}
 	ids := []string{id}
 	if from := n.parentOf(r); from != nil {
@@ -983,6 +1098,9 @@ func (n *noteStore) windows(dark bool) []notes.Window {
 	for _, id := range n.order {
 		r := n.notes[id]
 		if r.Parent != "" || !r.Open {
+			continue
+		}
+		if noteScope(r.Scope) == protocol.NoteScopeInstance && n.suspended[r.OwnerDevice] {
 			continue
 		}
 		c := noteColors[r.Color]

@@ -125,6 +125,16 @@ func (s *Server) handleGitDropStart(w http.ResponseWriter, r *http.Request) {
 	g.mu.Unlock()
 	s.ev.add(Event{Kind: "git", Level: "warn", ConnectionID: dev, Path: d.Path, Code: "gitDropRequested",
 		Params: map[string]any{"name": s.reg.name(dev), "path": d.Path, "code": d.Code, "commits": d.Commits}})
+	s.events.publish("gitdrop", map[string]any{
+		"action":       "requested",
+		"id":           d.ID,
+		"code":         d.Code,
+		"connectionId": dev,
+		"name":         s.reg.name(dev),
+		"path":         d.Path,
+		"branch":       d.Branch,
+		"commits":      d.Commits,
+	})
 	writeJSON(w, t)
 }
 
@@ -183,6 +193,7 @@ func (s *Server) apiGitDropAnswer(approve bool) http.HandlerFunc {
 		}
 		s.ev.add(Event{Kind: "git", Admin: true, ConnectionID: d.ConnectionID, Path: d.Path, Code: code,
 			Params: map[string]any{"name": s.reg.name(d.ConnectionID), "path": d.Path, "code": d.Code}})
+		s.events.publish("gitdrop", map[string]any{"action": d.state, "id": d.ID, "code": d.Code})
 		w.WriteHeader(http.StatusNoContent)
 	}
 }

@@ -62,6 +62,8 @@ func main() {
 	verbose := flag.Bool("v", false, "debug logging")
 	openPanel := flag.Bool("open", false, "open the panel in the browser after starting")
 	noTray := flag.Bool("no-tray", false, "no tray icon (Windows): run until stopped with Ctrl+C")
+	hostToken := flag.String("host-token", "", "loopback X-Host-Token for trusted local host apps (or $FDSYNC_HOST_TOKEN)")
+	exitOnStdinEOF := flag.Bool("exit-on-stdin-eof", false, "shut down gracefully when stdin reaches EOF (for parent process lifecycle)")
 	flag.Usage = func() { fmt.Fprint(os.Stderr, usage); flag.PrintDefaults() }
 	flag.Parse()
 	if a := flag.Args(); len(a) == 1 && a[0] == "version" {
@@ -181,12 +183,20 @@ func main() {
 		fmt.Println("No panel password yet: open the panel on this machine to set one (or run set-password).")
 	}
 	cfg.DataDir = *dataDir
+	tok := strings.TrimSpace(*hostToken)
+	if tok == "" {
+		tok = strings.TrimSpace(os.Getenv("FDSYNC_HOST_TOKEN"))
+	}
+	cfg.HostToken = tok
 	if len(cfg.Folders) == 0 {
 		fmt.Fprintf(os.Stderr, "No sync folders yet. Add one, for example:\n  fdsync-server add-folder projects C:\\Users\\me\\projects \"a/\" \"c/\"\n")
 	}
 	panelURL := "http://" + cfg.PanelListen + "/"
 	// Started again while running (a second double-click): show the panel.
 	if alreadyRunning(cfg.PanelListen) {
+		if cfg.HostToken != "" {
+			fatal(fmt.Errorf("fdsync-server is already running on %s", cfg.PanelListen))
+		}
 		fmt.Println("fdsync-server is already running; opening the panel.")
 		openBrowser(panelURL)
 		return
@@ -204,6 +214,14 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
+	cfg.Shutdown = stop
+	if *exitOnStdinEOF {
+		go func() {
+			_, _ = io.Copy(io.Discard, os.Stdin)
+			log.Info("stdin closed; shutting down")
+			stop()
+		}()
+	}
 	// An upgrade from the panel: stop, then start the new exe (same path, same flags).
 	var restart atomic.Bool
 	cfg.Restart = func() {
@@ -219,7 +237,7 @@ func main() {
 	go update.Cleanup() // the previous exe, if this start follows an upgrade
 
 	log.Info("starting", "version", update.Version, "device", srv.Device(), "data", *dataDir)
-	if *openPanel || cfg.PasswordHash == "" { // first start: the panel asks for a password
+	if *openPanel || (cfg.PasswordHash == "" && cfg.HostToken == "") { // first start: the panel asks for a password
 		go func() {
 			time.Sleep(time.Second) // let the listener come up
 			openBrowser(panelURL)

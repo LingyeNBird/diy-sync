@@ -144,7 +144,17 @@ func decodeNote(b []byte, err error) (*protocol.Note, error) {
 
 // ListNotes lists the notes the user didn't make private (no content).
 func ListNotes(ctx context.Context, src NoteSource) (*protocol.NoteList, error) {
-	b, err := src.NoteRequest(ctx, "GET", "/notes", nil, nil, "")
+	return ListNotesFiltered(ctx, src, "")
+}
+
+// ListNotesFiltered lists notes visible to this client, optionally filtered by
+// scope ("instance" or "global").
+func ListNotesFiltered(ctx context.Context, src NoteSource, scope string) (*protocol.NoteList, error) {
+	var q url.Values
+	if scope != "" {
+		q = url.Values{"scope": {scope}}
+	}
+	b, err := src.NoteRequest(ctx, "GET", "/notes", q, nil, "")
 	if err != nil {
 		return nil, err
 	}

@@ -89,18 +89,28 @@ func TestNoteClientAccess(t *testing.T) {
 		t.Fatalf("private note listed: %s", b)
 	}
 
-	// Its own note: write and delete; another client may only read it.
+	// Its own note (default: instance-scoped): write and delete; another client can't see it (404).
 	code, b = call(t, hs, "c-a", "POST", "/notes", protocol.NoteCreate{Text: "# hi", View: "markdown"})
 	if code != 200 {
 		t.Fatalf("create: %d %s", code, b)
 	}
 	var own protocol.Note
 	_ = json.Unmarshal(b, &own)
-	if !own.Writable || own.Origin != "wsl:c-a" {
+	if !own.Writable || own.Origin != "wsl:c-a" || own.Scope != protocol.NoteScopeInstance {
 		t.Fatalf("created: %+v", own)
 	}
-	if code, _ := call(t, hs, "c-b", "PATCH", "/notes/"+own.ID, protocol.NoteUpdate{Text: ptr("x")}); code != 403 {
-		t.Fatalf("other client wrote: %d", code)
+	if code, _ := call(t, hs, "c-b", "PATCH", "/notes/"+own.ID, protocol.NoteUpdate{Text: ptr("x")}); code != 404 {
+		t.Fatalf("other client accessed instance note: %d", code)
+	}
+	// A global note created by c-a: another client may read it, not write it (403).
+	code, b = call(t, hs, "c-a", "POST", "/notes", protocol.NoteCreate{Text: "shared", Scope: protocol.NoteScopeGlobal})
+	if code != 200 {
+		t.Fatalf("create global: %d %s", code, b)
+	}
+	var shared protocol.Note
+	_ = json.Unmarshal(b, &shared)
+	if code, _ := call(t, hs, "c-b", "PATCH", "/notes/"+shared.ID, protocol.NoteUpdate{Text: ptr("x")}); code != 403 {
+		t.Fatalf("other client wrote global note: %d", code)
 	}
 	if code, _ := call(t, hs, "c-a", "PATCH", "/notes/"+own.ID, protocol.NoteUpdate{Text: ptr("y"), Rev: own.Rev + 5}); code != 409 {
 		t.Fatalf("stale rev: %d", code)

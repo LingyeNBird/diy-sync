@@ -173,6 +173,13 @@ func (s *Server) handlePairStart(w http.ResponseWriter, r *http.Request) {
 	p.reqs[pr.UserCode] = pr
 	p.mu.Unlock()
 	s.ev.add(Event{Kind: "pair", Code: "pairRequest", Params: map[string]any{"host": pr.Hostname, "address": pr.Address, "code": pr.UserCode}})
+	s.events.publish("pairing", map[string]any{
+		"action":   "requested",
+		"code":     pr.UserCode,
+		"hostname": pr.Hostname,
+		"distro":   pr.Distro,
+		"address":  pr.Address,
+	})
 	writeJSON(w, protocol.PairStarted{
 		DeviceCode: dc, UserCode: pr.UserCode, ExpiresIn: int(pairTTL.Seconds()), Interval: pairInterval,
 		VerificationURI: "http://" + s.cfg.PanelListen + "/pair?code=" + pr.UserCode,
@@ -273,6 +280,7 @@ func (s *Server) apiPairApprove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.ev.add(Event{Kind: "pair", Admin: true, ConnectionID: pr.deviceID, Code: "paired", Params: map[string]any{"name": name, "address": pr.Address}})
+	s.events.publish("pairing", map[string]any{"action": "approved", "code": pr.UserCode, "name": name})
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -290,6 +298,7 @@ func (s *Server) apiPairDeny(w http.ResponseWriter, r *http.Request) {
 	}
 	p.mu.Unlock()
 	s.ev.add(Event{Kind: "pair", Admin: true, Level: "warn", Code: "pairDenied", Params: map[string]any{"code": req.Code}})
+	s.events.publish("pairing", map[string]any{"action": "denied", "code": req.Code})
 	w.WriteHeader(http.StatusNoContent)
 }
 

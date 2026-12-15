@@ -155,6 +155,7 @@ func ServeLocalIPC(ctx context.Context, sockPath string, c *Client, log *slog.Lo
 	})
 	serveGitIPC(mux, c)
 	serveNotesIPC(mux, c)
+	serveNotifyIPC(mux, c)
 	mux.HandleFunc("POST /sync", func(w http.ResponseWriter, r *http.Request) {
 		folders, err := c.SyncPath(r.Context(), r.URL.Query().Get("path"))
 		out := protocol.SyncPathResult{Folders: folders}

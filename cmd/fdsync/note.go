@@ -145,6 +145,8 @@ func note(args []string) {
 	plain := fs.Bool("text", false, "show the text as plain text")
 	group := fs.String("group", "", "create the note in this group")
 	groupNew := fs.Bool("group-new", false, "create a group")
+	globalScope := fs.Bool("global", false, "create a global note shared with all WSL instances (default: current instance only)")
+	scope := fs.String("scope", "", "filter by scope: instance or global (list, get --open)")
 	appendText := fs.Bool("append", false, "add the text at the end")
 	rev := fs.Uint64("rev", 0, "fail if the note changed since this revision")
 	var images stringList
@@ -176,7 +178,7 @@ func note(args []string) {
 
 	switch sub {
 	case "list":
-		l, err := client.ListNotes(ctx, src)
+		l, err := client.ListNotesFiltered(ctx, src, *scope)
 		if err != nil {
 			fatal(err)
 		}
@@ -197,7 +199,7 @@ func note(args []string) {
 			if len(pos) > 0 {
 				fatal(errors.New("give note IDs or --open, not both"))
 			}
-			l, err := client.ListNotes(ctx, src)
+			l, err := client.ListNotesFiltered(ctx, src, *scope)
 			if err != nil {
 				fatal(err)
 			}
@@ -251,6 +253,13 @@ func note(args []string) {
 		}
 	case "new":
 		c := protocol.NoteCreate{Title: *title, View: view, Parent: *group}
+		if *group == "" {
+			if *globalScope {
+				c.Scope = protocol.NoteScopeGlobal
+			} else {
+				c.Scope = protocol.NoteScopeInstance
+			}
+		}
 		var files []client.NoteFile
 		switch {
 		case *groupNew:
@@ -330,7 +339,7 @@ func note(args []string) {
 // noteFlagTakesValue: flags followed by a value (not booleans).
 func noteFlagTakesValue(f string) bool {
 	switch strings.TrimLeft(f, "-") {
-	case "data-dir", "credentials", "server", "token", "fingerprint", "out", "title", "group", "rev", "image":
+	case "data-dir", "credentials", "server", "token", "fingerprint", "out", "title", "group", "rev", "image", "scope":
 		return true
 	}
 	return false

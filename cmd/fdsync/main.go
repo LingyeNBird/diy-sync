@@ -65,6 +65,8 @@ Usage:
   fdsync clip   [list|get|help] [flags]   list, fetch, or show AI usage guide for Windows screenshots
   fdsync note   list|get|new|write|image|delete|help
                                           sticky notes on the Windows desktop ("fdsync help note": guide incl. for AI)
+  fdsync notify [--title T] [--level L] TEXT...
+                                          send a desktop/host notification to Windows
   fdsync git    <git arguments>           git, with a taken-over project's .git kept outside the project
   fdsync gh     <gh arguments>            gh, with its token kept in fdsync's config
   fdsync repo   adopt|release|drop|attach|list|path|exec|gh-install
@@ -105,6 +107,9 @@ func main() {
 	case "note", "notes":
 		note(os.Args[2:])
 		return
+	case "notify":
+		notifyCmd(os.Args[2:])
+		return
 	case "clip":
 		clip(os.Args[2:])
 		return
@@ -127,6 +132,10 @@ func main() {
 		}
 		if len(os.Args) > 2 && (os.Args[2] == "note" || os.Args[2] == "notes") {
 			_, _ = io.WriteString(os.Stdout, noteHelpText)
+			return
+		}
+		if len(os.Args) > 2 && os.Args[2] == "notify" {
+			_, _ = io.WriteString(os.Stdout, notifyHelpText)
 			return
 		}
 		if len(os.Args) > 2 && (os.Args[2] == "git" || os.Args[2] == "gh" || os.Args[2] == "repo") {
@@ -234,7 +243,7 @@ func main() {
 	}
 	hc := &http.Client{Transport: transport}
 	c := &client.Client{
-		Info:    protocol.Hello{Name: host, Distro: distro(), Version: update.Version, NetworkMode: networkMode()},
+		Info:    protocol.Hello{Name: host, Distro: distro(), WSLInstance: os.Getenv("WSL_DISTRO_NAME"), Version: update.Version, NetworkMode: networkMode()},
 		Trash:   trash,
 		Root:    *browseRoot,
 		BaseURL: strings.TrimRight(*serverURL, "/"),
