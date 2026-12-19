@@ -126,7 +126,7 @@ def git(*a, cwd=None):
 
 def do_action(uses, w, ws, perms):
     known = {"version", "release"}
-    if uses == "actions/checkout@v4":
+    if uses == "actions/checkout@v7":
         assert set(w) <= {"fetch-depth"}, w
         depth = int(w.get("fetch-depth", 1))
         if depth == 0:
@@ -139,19 +139,19 @@ def do_action(uses, w, ws, perms):
         git("checkout", "-q", "--detach", sha, cwd=ws)
         git("config", "remote.origin.pushurl", "file://" + origin + (".readonly" if perms.get("contents") != "write" else ""), cwd=ws)
         return True
-    if uses == "actions/setup-go@v5":
+    if uses == "actions/setup-go@v7":
         assert set(w) <= {"go-version-file", "cache-dependency-path"}, w
         want = re.search(r"^go (\S+)", open(os.path.join(ws, w["go-version-file"])).read(), re.M).group(1)
         have = subprocess.check_output(["go", "env", "GOVERSION"], text=True).strip()
         assert os.path.exists(os.path.join(ws, w["cache-dependency-path"]))
         print(f"    go.mod wants {want}, runner has {have}")
         return have == "go" + want
-    if uses == "actions/setup-node@v4":
+    if uses == "actions/setup-node@v7":
         assert set(w) <= {"node-version"}, w
         have = subprocess.check_output(["node", "--version"], text=True).strip()
         print(f"    node {w['node-version']} wanted, {have} here")
         return have.startswith(f"v{w['node-version']}.")
-    if uses == "actions/upload-artifact@v4":
+    if uses == "actions/upload-artifact@v7":
         assert set(w) <= {"name", "path", "if-no-files-found"}, w
         import glob
         files = glob.glob(os.path.join(ws, w["path"]))
@@ -163,7 +163,7 @@ def do_action(uses, w, ws, perms):
             shutil.copyfile(f, os.path.join(dst, os.path.basename(f)))  # mode dropped, like the zip
         print(f"    uploaded {len(files)} files")
         return True
-    if uses == "actions/download-artifact@v4":
+    if uses == "actions/download-artifact@v8":
         assert set(w) <= {"name", "path"}, w
         src = os.path.join(artifacts, w["name"])
         if not os.path.isdir(src): print("    no such artifact"); return False
