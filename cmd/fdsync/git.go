@@ -26,7 +26,13 @@ Usage:
                                   -C DIR works as in git. Outside taken-over projects it is
                                   plain git, still with fdsync's credentials (see below).
   fdsync gh  <gh arguments>       run gh with its token in fdsync's config, not ~/.config/gh;
-                                  in a taken-over project gh finds its repository as usual
+                                  in a taken-over project gh finds its repository as usual.
+                                  Calls start at least fdsync.ghInterval apart (default 3s),
+                                  across all processes, git's credential helper included:
+                                  one that comes too early waits. Too many calls in a short
+                                  time can get a GitHub account flagged. Set it with
+                                  fdsync git config --global fdsync.ghInterval 5 (seconds,
+                                  or e.g. 500ms; 0: no spacing)
 
   fdsync git commit ...           as git commit, but a "Co-Authored-By:" line and everything
                                   after it are taken out of the message (the commit's content
@@ -82,6 +88,7 @@ Where things live:
   git config     ~/.config/fdsync/git/config       ("global" for git run by fdsync)
   gh's cache, state and data   ~/.cache/fdsync/gh, ~/.local/state/fdsync/gh,
                  ~/.local/share/fdsync/gh          (not ~/.cache/gh and the like)
+  gh call spacing  ~/.local/share/fdsync/git/gh-wait (when the last call began)
   ($XDG_DATA_HOME, $XDG_CONFIG_HOME, $XDG_STATE_HOME and $XDG_CACHE_HOME move
   these, as usual.)
 
@@ -722,6 +729,10 @@ func ghCmd(args []string) {
 	env, args, err := ghEnv(os.Environ(), args, repo)
 	if err != nil {
 		fatal(err)
+	}
+	// Every call, the git credential helper's too, waits its turn.
+	if err := ghPace(); err != nil {
+		fatal(fmt.Errorf("gh call spacing: %w (fdsync git config --global %s 0 turns it off)", err, ghIntervalKey))
 	}
 	fatal(syscall.Exec(bin, append([]string{"gh"}, args...), env))
 }

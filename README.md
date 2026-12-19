@@ -105,6 +105,14 @@ another file, `-c`, the system config) are refused, and so is `store`
 without a file in fdsync's folder. The token never goes to a system keyring,
 and gh's cache and state go to fdsync's folders, not ~/.cache/gh and the like.
 
+Calls to `fdsync gh` are spaced out: each starts at least `fdsync.ghInterval`
+(default 3 seconds) after the one before, across every process on the
+machine — several agents, terminals, and git's credential helper during a
+push or pull. One that comes too early waits its turn, with a line on
+stderr. Too many calls in a short time can get a GitHub account flagged.
+`fdsync git config --global fdsync.ghInterval 5` changes the spacing
+(seconds, or e.g. `500ms`); `0` turns it off.
+
 `fdsync repo drop` asks the server and waits (10 minutes): the dashboard and
 the connection page show the request with a code, and nothing is deleted
 until the admin approves it there — it cannot be approved from WSL. A plain
