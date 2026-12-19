@@ -63,7 +63,7 @@ func main() {
 	openPanel := flag.Bool("open", false, "open the panel in the browser after starting")
 	noTray := flag.Bool("no-tray", false, "no tray icon (Windows): run until stopped with Ctrl+C")
 	hostToken := flag.String("host-token", "", "loopback X-Host-Token for trusted local host apps (or $FDSYNC_HOST_TOKEN)")
-	exitOnStdinEOF := flag.Bool("exit-on-stdin-eof", false, "shut down gracefully when stdin reaches EOF (for parent process lifecycle)")
+	exitOnStdinEOF := flag.Bool("exit-on-stdin-eof", false, "shut down gracefully when stdin reaches EOF (for parent process lifecycle); after an upgrade from the panel, exit with code 3 for the parent to start the new version")
 	flag.Usage = func() { fmt.Fprint(os.Stderr, usage); flag.PrintDefaults() }
 	flag.Parse()
 	if a := flag.Args(); len(a) == 1 && a[0] == "version" {
@@ -271,6 +271,13 @@ func main() {
 	}
 	if restart.Load() {
 		_ = closeSrv() // the new process opens the same indexes
+		if *exitOnStdinEOF {
+			// A parent process runs this server: it starts the new exe
+			// itself (a process started here would have no stdin to wait on
+			// and stop at once, and the parent would not know of it).
+			log.Info("upgraded; exiting for the parent process to start the new version")
+			os.Exit(exitUpgraded)
+		}
 		if err := relaunch(); err != nil {
 			log.Error("restart after upgrade", "err", err)
 			showError("fdsync-server", "The upgrade was installed, but starting it failed: "+err.Error()+"\nStart fdsync-server again.")
@@ -279,6 +286,11 @@ func main() {
 		log.Info("restarting with the new version")
 	}
 }
+
+// exitUpgraded is the exit code after an upgrade from the panel when a
+// parent process runs the server (--exit-on-stdin-eof): start it again,
+// the exe is the new version now.
+const exitUpgraded = 3
 
 // relaunch starts this exe (by now the upgraded file) with the same arguments.
 func relaunch() error {
