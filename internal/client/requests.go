@@ -80,6 +80,10 @@ func (c *Client) answer(ctx context.Context, r protocol.Request) {
 			var err error
 			body, err = c.trashList()
 			return err
+		case protocol.ReqTrashEmpty:
+			var err error
+			body, err = c.trashEmpty()
+			return err
 		case protocol.ReqGitInfo:
 			var err error
 			body, err = c.gitInfo(r.Path)
@@ -286,6 +290,16 @@ func (c *Client) trashList() ([]byte, error) {
 		out = append(out, protocol.TrashList{Folder: s.b.Folder, Items: s.side.Trash.List()})
 	}
 	return json.Marshal(out)
+}
+
+// trashEmpty deletes every kept version on this client, of every binding.
+func (c *Client) trashEmpty() ([]byte, error) {
+	files, bytes, err := c.Trash.Empty()
+	if err != nil {
+		return nil, err
+	}
+	c.Log.Info("trash emptied (panel)", "files", files, "bytes", bytes)
+	return json.Marshal(protocol.TrashEmptied{Files: files, Bytes: bytes})
 }
 
 func readPart(f *os.File, offset, limit int64) ([]byte, int64, error) {

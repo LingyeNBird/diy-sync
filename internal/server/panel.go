@@ -239,6 +239,7 @@ func (s *Server) PanelHandler() http.Handler {
 	mux.HandleFunc("GET /api/trash", authed(s.apiTrash))
 	mux.HandleFunc("PUT /api/pause", authed(s.apiPause))
 	mux.HandleFunc("POST /api/trash/restore", authed(s.apiTrashRestore))
+	mux.HandleFunc("POST /api/trash/empty", authed(s.apiTrashEmpty))
 	mux.HandleFunc("POST /api/debug/stacks", authed(s.apiStacks))
 	mux.HandleFunc("GET /api/settings", authed(s.apiSettings))
 	mux.HandleFunc("PUT /api/settings", authed(s.apiSaveSettings))

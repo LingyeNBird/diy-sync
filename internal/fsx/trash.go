@@ -129,6 +129,44 @@ func (t *Trash) Put(root, rel string) error {
 	return s.evictLocked(time.Time{})
 }
 
+// Empty deletes every kept version of every folder on this side. It
+// returns how many files went and the bytes they held on disk. What could
+// not be deleted stays (and still counts); the first error is returned.
+func (t *TrashStore) Empty() (files int, bytes int64, err error) {
+	if t == nil {
+		return 0, 0, nil
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	// From disk, not t.list: whatever is in Dir goes, even a batch the
+	// list doesn't know of.
+	for _, b := range t.batches() {
+		n := 0
+		_ = filepath.WalkDir(b.path, func(_ string, d fs.DirEntry, werr error) error {
+			if werr == nil && d.Type().IsRegular() {
+				n++
+			}
+			return nil
+		})
+		if rerr := os.RemoveAll(b.path); rerr != nil {
+			if err == nil {
+				err = rerr
+			}
+			continue
+		}
+		files += n
+		bytes += b.size
+	}
+	t.list, t.size = nil, 0
+	if err != nil { // some of it stayed (maybe part of a batch): count what is left
+		t.list = t.batches()
+		for _, b := range t.list {
+			t.size += b.size
+		}
+	}
+	return files, bytes, err
+}
+
 // Prune drops entries older than MaxAge (and enforces the size limit).
 func (t *TrashStore) Prune() error {
 	if t == nil {

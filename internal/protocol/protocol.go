@@ -225,7 +225,7 @@ type GHAccount struct {
 // Request is something the server (on behalf of the panel) asks a client to do.
 type Request struct {
 	ID      string `json:"id"`
-	Kind    string `json:"kind"` // read | delete | list | bind | trash | restore
+	Kind    string `json:"kind"` // read | delete | list | bind | trash | restore | trash-empty | ...
 	Folder  string `json:"folder,omitempty"`
 	Path    string `json:"path"`              // read/delete: relative to the binding; list/bind: absolute local path
 	Limit   int64  `json:"limit,omitempty"`   // read: at most this many bytes
@@ -236,6 +236,15 @@ type Request struct {
 
 // CapUpgrade in Hello.Caps: the daemon upgrades itself when the panel asks.
 const CapUpgrade = "upgrade"
+
+// CapTrashEmpty in Hello.Caps: the client empties its trash (ReqTrashEmpty).
+const CapTrashEmpty = "trash-empty"
+
+// TrashEmptied answers ReqTrashEmpty: what went from the client's trash.
+type TrashEmptied struct {
+	Files int   `json:"files"`
+	Bytes int64 `json:"bytes"` // as held on disk
+}
 
 // UpgradeResult answers ReqUpgrade; the daemon restarts right after it.
 type UpgradeResult struct {
@@ -258,16 +267,17 @@ type ListResult struct {
 }
 
 const (
-	ReqRead    = "read"
-	ReqDelete  = "delete"
-	ReqList    = "list"  // the panel browses the client's folders to create a binding
-	ReqMkdir   = "mkdir" // create a folder (Path) while picking a binding's local folder
-	ReqBind    = "bind"
-	ReqUnbind  = "unbind"  // stop syncing Folder on this client (files stay)
-	ReqTrash   = "trash"   // list the kept versions of every binding
-	ReqRestore = "restore" // put a kept version back
-	ReqGitInfo = "gitinfo" // a taken-over project's repository (Path: its folder) → GitInfo
-	ReqUpgrade = "upgrade" // install release Version over the daemon, then restart it → UpgradeResult
+	ReqRead       = "read"
+	ReqDelete     = "delete"
+	ReqList       = "list"  // the panel browses the client's folders to create a binding
+	ReqMkdir      = "mkdir" // create a folder (Path) while picking a binding's local folder
+	ReqBind       = "bind"
+	ReqUnbind     = "unbind"      // stop syncing Folder on this client (files stay)
+	ReqTrash      = "trash"       // list the kept versions of every binding
+	ReqRestore    = "restore"     // put a kept version back
+	ReqTrashEmpty = "trash-empty" // delete every kept version of every binding → TrashEmptied (CapTrashEmpty)
+	ReqGitInfo    = "gitinfo"     // a taken-over project's repository (Path: its folder) → GitInfo
+	ReqUpgrade    = "upgrade"     // install release Version over the daemon, then restart it → UpgradeResult
 	// HeaderError carries a client's failure to answer a Request.
 	HeaderError = "X-Fdsync-Error"
 	// HeaderSize is a file's full size when a read was cut at Limit.

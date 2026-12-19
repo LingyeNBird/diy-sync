@@ -209,6 +209,7 @@ func (c *Client) authorize(ctx context.Context, req *http.Request) error {
 // hello tells the server who we are and which bindings we have.
 func (c *Client) hello(ctx context.Context) error {
 	h := c.Info
+	h.Caps = append(append([]string(nil), c.Info.Caps...), protocol.CapTrashEmpty)
 	if watch.Limited.Load() {
 		h.Warnings = append(h.Warnings, "watch-limit")
 	}

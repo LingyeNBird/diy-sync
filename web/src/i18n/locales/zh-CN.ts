@@ -494,6 +494,7 @@ const zhCN: Messages = {
       allResumedAuto: '暂停结束：所有文件夹已恢复同步',
       folderRenamed: '文件夹 {{from}} 已重命名为 {{name}}',
       trashRestored: '已从 {{where}} 的回收站恢复',
+      trashEmptied: '已清空 {{where}} 的回收站（{{files}} 个文件）',
       connRenamed: '连接 {{from}} 已改名为 {{name}}',
       receivedMany: '从 WSL 收到 {{count}} 个文件',
       autoWindows: '按“以最新为准”解决冲突：保留了 Windows 版本',

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -126,4 +127,66 @@ func (s *Server) apiTrashRestore(w http.ResponseWriter, r *http.Request) {
 	s.ev.add(Event{Kind: "restore", Admin: true, FolderID: f.id, ConnectionID: req.Connection, Path: req.Path,
 		Code: "trashRestored", Params: map[string]any{"where": where}})
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// apiTrashEmpty deletes every kept version on one side, of every folder:
+// the Windows trash (side "windows") or one connection's (side "wsl").
+func (s *Server) apiTrashEmpty(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Side       string `json:"side"`
+		Connection string `json:"connection"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	var res protocol.TrashEmptied
+	where := "Windows"
+	switch req.Side {
+	case "windows":
+		files, bytes, err := s.trash.Empty()
+		if err != nil {
+			s.log.Error("empty trash", "err", err, "files", files)
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+		res = protocol.TrashEmptied{Files: files, Bytes: bytes}
+	case "wsl":
+		var d *Device
+		for _, x := range s.reg.list() {
+			if x.ID == req.Connection && !x.Revoked {
+				d = &x
+				break
+			}
+		}
+		switch {
+		case d == nil:
+			writeErr(w, http.StatusNotFound, errors.New("no such connection"))
+			return
+		case time.Since(d.LastSeen) >= onlineWindow:
+			writeErr(w, http.StatusConflict, errors.New("the client is offline"))
+			return
+		case !slices.Contains(d.Caps, protocol.CapTrashEmpty):
+			writeErr(w, http.StatusBadRequest, errors.New("this client's fdsync is too old to empty its trash: upgrade it"))
+			return
+		}
+		a, err := s.broker.ask(r.Context(), d.ID, protocol.Request{Kind: protocol.ReqTrashEmpty})
+		if err == nil {
+			err = json.Unmarshal(a.body, &res)
+		}
+		if err != nil {
+			code := http.StatusBadGateway
+			if errors.Is(err, errNoAnswer) {
+				code = http.StatusGatewayTimeout
+			}
+			writeErr(w, code, err)
+			return
+		}
+		where = s.reg.name(d.ID)
+	default:
+		writeErr(w, http.StatusBadRequest, errors.New("side must be windows or wsl"))
+		return
+	}
+	s.ev.add(Event{Kind: "trash", Admin: true, ConnectionID: req.Connection, Code: "trashEmptied",
+		Params: map[string]any{"where": where, "files": res.Files, "bytes": res.Bytes}})
+	writeJSON(w, res)
 }

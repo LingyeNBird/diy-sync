@@ -498,6 +498,7 @@ const en = {
       allResumedAuto: 'The pause ended: sync resumed for all folders',
       folderRenamed: 'Folder {{from}} renamed to {{name}}',
       trashRestored: 'Restored from the trash on {{where}}',
+      trashEmptied: 'Emptied the trash on {{where}} ({{files}} files)',
       connRenamed: 'Connection {{from}} renamed to {{name}}',
       receivedMany: 'Received {{count}} files from WSL',
       autoWindows: 'Conflict resolved by “newest wins”: kept the Windows version',

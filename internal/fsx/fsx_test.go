@@ -348,3 +348,48 @@ func TestTrashListRestore(t *testing.T) {
 		}
 	}
 }
+
+func TestTrashEmpty(t *testing.T) {
+	root, data := t.TempDir(), t.TempDir()
+	store, err := OpenTrash(filepath.Join(data, "trash"), TrashLimit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, sub := range []string{"f", "g"} {
+		for _, name := range []string{"a.txt", "d/b.txt"} {
+			p := filepath.Join(root, sub, filepath.FromSlash(name))
+			os.MkdirAll(filepath.Dir(p), 0o755)
+			os.WriteFile(p, []byte(strings.Repeat("x", i+1)), 0o644)
+			if err := store.For(sub).Put(filepath.Join(root, sub), name); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	held := store.Size()
+	files, bytes, err := store.Empty()
+	if err != nil || files != 4 || bytes != held || bytes == 0 {
+		t.Fatalf("Empty = %d, %d, %v; want 4, %d", files, bytes, err, held)
+	}
+	if store.Size() != 0 || len(store.For("f").List()) != 0 || len(store.For("g").List()) != 0 {
+		t.Fatalf("after Empty: size %d, f %v, g %v", store.Size(), store.For("f").List(), store.For("g").List())
+	}
+	// Still works afterwards, and an empty trash empties to nothing.
+	p := filepath.Join(root, "f", "c.txt")
+	os.WriteFile(p, []byte("c"), 0o644)
+	if err := store.For("f").Put(filepath.Join(root, "f"), "c.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(store.For("f").List()); n != 1 || store.Size() == 0 {
+		t.Fatalf("after Put: %d items, size %d", n, store.Size())
+	}
+	if files, _, err := store.Empty(); err != nil || files != 1 {
+		t.Fatalf("second Empty = %d, %v", files, err)
+	}
+	if files, bytes, err := store.Empty(); err != nil || files != 0 || bytes != 0 {
+		t.Fatalf("empty Empty = %d, %d, %v", files, bytes, err)
+	}
+	var nilStore *TrashStore
+	if _, _, err := nilStore.Empty(); err != nil {
+		t.Fatal(err)
+	}
+}

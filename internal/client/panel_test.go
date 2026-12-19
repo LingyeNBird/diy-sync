@@ -662,6 +662,40 @@ func TestPanelTrash(t *testing.T) {
 	if len(tr.Items) != 4 {
 		t.Fatalf("after restores: %d items, want 4 (v1, v22 twice, v22 overwritten on WSL)", len(tr.Items))
 	}
+
+	// Emptying one side's trash leaves the other's.
+	count := func(side string) (n int, conn string) {
+		p.call("GET", "/api/trash", nil, &tr)
+		for _, it := range tr.Items {
+			if it.Side == side {
+				n++
+				conn = it.ConnectionID
+			}
+		}
+		return n, conn
+	}
+	nWin, _ := count("windows")
+	nWSL, conn := count("wsl")
+	if nWin == 0 || nWSL == 0 {
+		t.Fatalf("before emptying: windows %d, wsl %d", nWin, nWSL)
+	}
+	var res struct{ Files int }
+	if code, _, b := p.call("POST", "/api/trash/empty", map[string]any{"side": "wsl", "connection": conn}, &res); code != 200 || res.Files != nWSL {
+		t.Fatalf("empty wsl: %d %s", code, b)
+	}
+	if n, _ := count("wsl"); n != 0 {
+		t.Fatalf("wsl trash after emptying: %d", n)
+	}
+	if n, _ := count("windows"); n != nWin {
+		t.Fatalf("windows trash after emptying wsl's: %d, want %d", n, nWin)
+	}
+	if code, _, b := p.call("POST", "/api/trash/empty", map[string]any{"side": "windows"}, &res); code != 200 || res.Files != nWin {
+		t.Fatalf("empty windows: %d %s", code, b)
+	}
+	if p.call("GET", "/api/trash", nil, &tr); len(tr.Items) != 0 {
+		t.Fatalf("after emptying both: %+v", tr.Items)
+	}
+	e.want(c.root, "a/f.txt", "v1") // the files themselves are untouched
 }
 
 func TestPauseAllAndFolderName(t *testing.T) {

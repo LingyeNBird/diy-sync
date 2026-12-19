@@ -15,7 +15,7 @@ type Event struct {
 	ID           string         `json:"id"`
 	Time         time.Time      `json:"time"`
 	Level        string         `json:"level"` // info | warn | error
-	Kind         string         `json:"kind"`  // sync | delete | conflict | resolve | scope | exclude | connect | disconnect | pair
+	Kind         string         `json:"kind"`  // sync | delete | conflict | resolve | scope | exclude | connect | disconnect | pair | restore | trash | ...
 	FolderID     string         `json:"folderId,omitempty"`
 	ConnectionID string         `json:"connectionId,omitempty"`
 	Path         string         `json:"path,omitempty"`
