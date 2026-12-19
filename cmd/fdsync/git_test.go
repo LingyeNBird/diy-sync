@@ -372,3 +372,21 @@ func TestLocalSource(t *testing.T) {
 		t.Errorf("dropped project: %v", err)
 	}
 }
+
+// The clone runs without credential settings on its command line: git would
+// hand them to fdsync gh (its credential helper) in GIT_CONFIG_PARAMETERS,
+// which fdsync gh refuses, and a private repository could not be cloned.
+func TestCloneArgs(t *testing.T) {
+	args := []string{"-C", "/w", "clone", "--depth", "1", "https://github.com/o/r", "dir"}
+	got := cloneArgs(args, 2, "/repos/r")
+	want := []string{"-C", "/w", "clone", "--separate-git-dir=/repos/r", "--depth", "1", "https://github.com/o/r", "dir"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("cloneArgs = %q, want %q", got, want)
+	}
+	if key := credentialOverride(got); key != "" {
+		t.Errorf("clone command line sets %s", key)
+	}
+	if args[3] != "--depth" {
+		t.Error("cloneArgs changed its argument")
+	}
+}

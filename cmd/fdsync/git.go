@@ -613,19 +613,8 @@ func gitClone(args []string, at int, dir string) {
 	if err := gitstore.EnsureDir(filepath.Dir(repo.GitDir)); err != nil {
 		fatal(err)
 	}
-	// The clone itself may need fdsync gh's token (a private GitHub repository).
-	var cred []string
-	for i, h := range credentialHelper() {
-		if i == 0 {
-			cred = append(cred, "-c", credentialKey+"=")
-			continue
-		}
-		cred = append(cred, "-c", credentialKey+"="+h)
-	}
-	full := append(append(append([]string{}, cred...), args[:at+1]...), "--separate-git-dir="+repo.GitDir)
-	full = append(full, args[at+1:]...)
-	cmd := exec.Command("git", full...)
-	cmd.Env = gitEnv(nil)
+	cmd := exec.Command("git", cloneArgs(args, at, repo.GitDir)...)
+	cmd.Env = gitEnv(nil) // fdsync gh's token for a private GitHub repository comes from here
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {
 		_ = os.RemoveAll(repo.GitDir)
@@ -642,6 +631,16 @@ func gitClone(args []string, at int, dir string) {
 	if err := gitstore.Register(repo); err != nil {
 		fatal(err)
 	}
+}
+
+// cloneArgs is the git command line for gitClone: args (at is "clone") with
+// the repository put in gitDir. No credential settings: gitEnv already gives
+// GitHub to fdsync gh alone, and a -c here would reach fdsync gh in
+// GIT_CONFIG_PARAMETERS, which it refuses, so the clone of a private
+// repository would fail.
+func cloneArgs(args []string, at int, gitDir string) []string {
+	full := append(append([]string{}, args[:at+1]...), "--separate-git-dir="+gitDir)
+	return append(full, args[at+1:]...)
 }
 
 // firstPos is the index in args of the first positional argument from
