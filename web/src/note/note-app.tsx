@@ -18,7 +18,6 @@ import {
   X,
   Image as ImageIcon,
 } from 'lucide-react'
-import { marked } from 'marked'
 import { useTranslation } from 'react-i18next'
 import { ApiError, setCsrf } from '@/api/client'
 import {
@@ -51,6 +50,7 @@ import {
 import { Hint } from '@/components/hint'
 import { type Confirm, useConfirm } from './confirm'
 import { host, inWindow } from './host'
+import { NoteMarkdownEditor } from './markdown-editor'
 
 type Loaded = { note: Note; items: Note[] }
 
@@ -772,38 +772,42 @@ function TextBody({
       />
     )
   }
+  if (view === 'markdown') {
+    return (
+      <NoteMarkdownEditor
+        noteId={note.id}
+        value={text}
+        dark={dark}
+        settings={settings}
+        placeholder={t('notes.placeholder')}
+        onChange={change}
+        onBlur={() => void save()}
+      />
+    )
+  }
   return (
-    <Rendered text={text} view={view} settings={settings} dark={dark} bg={bg} />
+    <Rendered text={text} settings={settings} dark={dark} bg={bg} />
   )
 }
 
 /**
- * Markdown or HTML, rendered in a sandboxed frame: no scripts, no access to
+ * HTML, rendered in a sandboxed frame: no scripts, no access to
  * this page or the panel (a note's HTML may come from a client). Links open
  * in the browser (the window turns new-window requests into that).
  */
 function Rendered({
   text,
-  view,
   settings,
   dark,
   bg,
 }: {
   text: string
-  view: NoteView
   settings?: NoteSettings
   dark: boolean
   bg: string
 }) {
   const doc = useMemo(() => {
-    const body =
-      view === 'markdown'
-        ? (marked.parse(text, {
-            async: false,
-            gfm: true,
-            breaks: true,
-          }) as string)
-        : text
+    const body = text
     const fg = dark ? '#ececec' : '#1d1d1d'
     const line = dark ? 'rgba(255,255,255,.15)' : 'rgba(0,0,0,.12)'
     // The panel's scrollbar (styles/index.css: thin, the theme's --border),
@@ -827,7 +831,7 @@ a{color:${dark ? '#8cc4ff' : '#0b57d0'}}
 input[type=checkbox]{margin:0 .3em 0 0;vertical-align:-.1em}
 li:has(> input[type=checkbox]){list-style:none;margin-inline-start:-1.2em}
 </style></head><body>${body}</body></html>`
-  }, [bg, dark, settings, text, view])
+  }, [bg, dark, settings, text])
   return (
     <iframe
       title='note'
