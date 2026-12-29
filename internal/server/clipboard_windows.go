@@ -288,11 +288,36 @@ func (b *winClipboardBridge) start(ctx context.Context, store *clipboardStore, l
 		b.lastSeq.Store(uint32(r))
 	}
 
-	// Worker debounces rapid WM_CLIPBOARDUPDATE bursts and decodes images off
-	// the Win32 message thread.
+	// Worker debounces rapid WM_CLIPBOARDUPDATE bursts, retries if another app
+	// momentarily holds the Windows clipboard lock, and decodes images off the
+	// Win32 message thread.
 	go func() {
 		var timer *time.Timer
 		var timerCh <-chan time.Time
+		retryDelays := [...]time.Duration{
+			150 * time.Millisecond,
+			350 * time.Millisecond,
+			700 * time.Millisecond,
+			1500 * time.Millisecond,
+		}
+		retryCount := 0
+		var retrySeq uint32
+
+		schedule := func(d time.Duration) {
+			if timer == nil {
+				timer = time.NewTimer(d)
+			} else {
+				if !timer.Stop() {
+					select {
+					case <-timer.C:
+					default:
+					}
+				}
+				timer.Reset(d)
+			}
+			timerCh = timer.C
+		}
+
 		for {
 			select {
 			case <-ctx.Done():
@@ -301,32 +326,51 @@ func (b *winClipboardBridge) start(ctx context.Context, store *clipboardStore, l
 				}
 				return
 			case <-sig:
-				if timer == nil {
-					timer = time.NewTimer(80 * time.Millisecond)
-				} else {
-					if !timer.Stop() {
-						select {
-						case <-timer.C:
-						default:
-						}
-					}
-					timer.Reset(80 * time.Millisecond)
-				}
-				timerCh = timer.C
-			case <-timerCh:
-				timerCh = nil
-				if store.isPaused() {
-					continue
-				}
 				seqRaw, _, _ := procGetClipboardSequenceNumber.Call()
 				seq := uint32(seqRaw)
-				if seq != 0 && seq == b.lastSeq.Load() {
+				if retryCount > 0 && seq != 0 && seq == retrySeq {
+					// Already backing off on this exact clipboard sequence; don't reset retry budget.
 					continue
 				}
+				retryCount = 0
+				retrySeq = 0
+				schedule(80 * time.Millisecond)
+			case <-timerCh:
+				timerCh = nil
+				seqRaw, _, _ := procGetClipboardSequenceNumber.Call()
+				seq := uint32(seqRaw)
+				if store.isPaused() {
+					if seq != 0 {
+						b.lastSeq.Store(seq)
+					}
+					retryCount = 0
+					retrySeq = 0
+					continue
+				}
+				if seq != 0 && seq == b.lastSeq.Load() {
+					retryCount = 0
+					retrySeq = 0
+					continue
+				}
+				if captureWindowsClipboard(store, fmts, log) == clipCaptureBusy {
+					if seq != retrySeq {
+						retrySeq = seq
+						retryCount = 0
+					}
+					if retryCount < len(retryDelays) {
+						d := retryDelays[retryCount]
+						retryCount++
+						log.Warn("windows clipboard locked by another process; retrying", "seq", seq, "attempt", retryCount, "delay", d)
+						schedule(d)
+						continue
+					}
+					log.Warn("windows clipboard remained locked after retries; skipping capture", "seq", seq)
+				}
+				retryCount = 0
+				retrySeq = 0
 				if seq != 0 {
 					b.lastSeq.Store(seq)
 				}
-				captureWindowsClipboard(store, fmts, log)
 			}
 		}
 	}()
@@ -340,7 +384,7 @@ func (b *winClipboardBridge) start(ctx context.Context, store *clipboardStore, l
 		hInst, _, _ := procGetModuleHandleW.Call(0)
 		if err := registerClipClass(hInst); err != nil {
 			log.Warn("clipboard listener fallback to polling (register class failed)", "err", err)
-			pollClipboardFallback(ctx, sig)
+			watchClipboardSequence(ctx, sig, &b.lastSeq, 400*time.Millisecond)
 			return
 		}
 		hwnd, _, err := procCreateWindowExW.Call(
@@ -356,7 +400,7 @@ func (b *winClipboardBridge) start(ctx context.Context, store *clipboardStore, l
 		)
 		if hwnd == 0 {
 			log.Warn("clipboard listener fallback to polling (create window failed)", "err", err)
-			pollClipboardFallback(ctx, sig)
+			watchClipboardSequence(ctx, sig, &b.lastSeq, 400*time.Millisecond)
 			return
 		}
 		b.mu.Lock()
@@ -381,9 +425,13 @@ func (b *winClipboardBridge) start(ctx context.Context, store *clipboardStore, l
 		ok, _, err := procAddClipboardFormatListener.Call(hwnd)
 		if ok == 0 {
 			log.Warn("clipboard listener fallback to polling (AddClipboardFormatListener failed)", "err", err)
-			go pollClipboardFallback(ctx, sig)
+			go watchClipboardSequence(ctx, sig, &b.lastSeq, 400*time.Millisecond)
 		} else {
 			defer procRemoveClipboardFormatListen.Call(hwnd)
+			// Keep a lightweight lock-free sequence watchdog alongside
+			// WM_CLIPBOARDUPDATE so missed Win32 messages (e.g. after display
+			// resets, lock/unlock, or Explorer restarts) still recover within 1s.
+			go watchClipboardSequence(ctx, sig, &b.lastSeq, time.Second)
 			log.Info("clipboard watcher started")
 		}
 
@@ -745,11 +793,11 @@ func (b *winClipboardBridge) writeClipboardText(text string) error {
 }
 
 func openClipboardWithRetry() bool {
-	for range 8 {
+	for range 10 {
 		if r, _, _ := procOpenClipboard.Call(0); r != 0 {
 			return true
 		}
-		time.Sleep(30 * time.Millisecond)
+		time.Sleep(25 * time.Millisecond)
 	}
 	return false
 }
@@ -791,15 +839,11 @@ func isWindowsZH() bool {
 	return len(langs) > 0 && strings.HasPrefix(strings.ToLower(langs[0]), "zh")
 }
 
-// pollClipboardFallback watches GetClipboardSequenceNumber (a cheap kernel
-// counter read that never locks the clipboard) if AddClipboardFormatListener
-// could not be attached.
-func pollClipboardFallback(ctx context.Context, sig chan<- struct{}) {
-	var prev uint32
-	if r, _, _ := procGetClipboardSequenceNumber.Call(); r != 0 {
-		prev = uint32(r)
-	}
-	t := time.NewTicker(400 * time.Millisecond)
+// watchClipboardSequence watches GetClipboardSequenceNumber (a cheap kernel
+// counter read that never locks the clipboard). Used both as fallback when
+// AddClipboardFormatListener fails and as a low-frequency watchdog alongside it.
+func watchClipboardSequence(ctx context.Context, sig chan<- struct{}, lastSeq *atomic.Uint32, interval time.Duration) {
+	t := time.NewTicker(interval)
 	defer t.Stop()
 	for {
 		select {
@@ -808,8 +852,7 @@ func pollClipboardFallback(ctx context.Context, sig chan<- struct{}) {
 		case <-t.C:
 			r, _, _ := procGetClipboardSequenceNumber.Call()
 			seq := uint32(r)
-			if seq != 0 && seq != prev {
-				prev = seq
+			if seq != 0 && seq != lastSeq.Load() {
 				select {
 				case sig <- struct{}{}:
 				default:
@@ -819,6 +862,21 @@ func pollClipboardFallback(ctx context.Context, sig chan<- struct{}) {
 	}
 }
 
+type clipCaptureResult int
+
+const (
+	clipCaptureDone clipCaptureResult = iota
+	clipCaptureBusy
+)
+
+type clipReadStatus int
+
+const (
+	clipReadNoImage clipReadStatus = iota
+	clipReadBusy
+	clipReadOK
+)
+
 type winClipSnapshot struct {
 	pngData   []byte
 	dibV5Data []byte
@@ -826,10 +884,13 @@ type winClipSnapshot struct {
 	filePaths []string
 }
 
-func captureWindowsClipboard(store *clipboardStore, fmts winClipFormats, log *slog.Logger) {
-	snap, ok := readWindowsClipboardImage(fmts)
-	if !ok {
-		return
+func captureWindowsClipboard(store *clipboardStore, fmts winClipFormats, log *slog.Logger) clipCaptureResult {
+	snap, status := readWindowsClipboardImage(fmts)
+	if status == clipReadBusy {
+		return clipCaptureBusy
+	}
+	if status != clipReadOK {
+		return clipCaptureDone
 	}
 
 	if len(snap.pngData) > 0 {
@@ -838,9 +899,17 @@ func captureWindowsClipboard(store *clipboardStore, fmts winClipFormats, log *sl
 			if added {
 				log.Info("captured clipboard png", "id", item.ID, "w", item.Width, "h", item.Height, "bytes", item.Size)
 			}
-			return
+			return clipCaptureDone
 		}
 		log.Warn("clipboard png decode failed; trying dib fallback", "err", err)
+		if len(snap.dibV5Data) == 0 && len(snap.dibData) == 0 {
+			dibV5, dib, dibStatus := readWindowsClipboardDIBs()
+			if dibStatus == clipReadBusy {
+				return clipCaptureBusy
+			}
+			snap.dibV5Data = dibV5
+			snap.dibData = dib
+		}
 	}
 	if len(snap.dibV5Data) > 0 {
 		item, added, err := store.addDIB(snap.dibV5Data)
@@ -848,7 +917,7 @@ func captureWindowsClipboard(store *clipboardStore, fmts winClipFormats, log *sl
 			if added {
 				log.Info("captured clipboard dibv5", "id", item.ID, "w", item.Width, "h", item.Height, "bytes", item.Size)
 			}
-			return
+			return clipCaptureDone
 		}
 		log.Warn("clipboard dibv5 decode failed; trying dib fallback", "err", err)
 	}
@@ -858,7 +927,7 @@ func captureWindowsClipboard(store *clipboardStore, fmts winClipFormats, log *sl
 			if added {
 				log.Info("captured clipboard dib", "id", item.ID, "w", item.Width, "h", item.Height, "bytes", item.Size)
 			}
-			return
+			return clipCaptureDone
 		}
 		log.Warn("clipboard dib decode failed", "err", err)
 	}
@@ -888,6 +957,23 @@ func captureWindowsClipboard(store *clipboardStore, fmts winClipFormats, log *sl
 			log.Info("captured clipboard image file", "file", filepath.Base(p), "id", item.ID, "w", item.Width, "h", item.Height, "bytes", item.Size)
 		}
 	}
+	return clipCaptureDone
+}
+
+func readWindowsClipboardDIBs() (dibV5, dib []byte, status clipReadStatus) {
+	if !formatAvailable(cfDIBV5) && !formatAvailable(cfDIB) {
+		return nil, nil, clipReadNoImage
+	}
+	if !openClipboardWithRetry() {
+		return nil, nil, clipReadBusy
+	}
+	defer procCloseClipboard.Call()
+	dibV5 = readClipboardBytes(cfDIBV5, maxClipboardRawDIBBytes)
+	dib = readClipboardBytes(cfDIB, maxClipboardRawDIBBytes)
+	if len(dibV5) == 0 && len(dib) == 0 {
+		return nil, nil, clipReadNoImage
+	}
+	return dibV5, dib, clipReadOK
 }
 
 func readImageFileForClipboard(path string) ([]byte, error) {
@@ -903,18 +989,18 @@ func readImageFileForClipboard(path string) ([]byte, error) {
 	return os.ReadFile(path)
 }
 
-func readWindowsClipboardImage(fmts winClipFormats) (winClipSnapshot, bool) {
+func readWindowsClipboardImage(fmts winClipFormats) (winClipSnapshot, clipReadStatus) {
 	// Quick lock-free check: ignore plain text clipboard updates completely.
 	hasPNG := (fmts.png != 0 && formatAvailable(fmts.png)) || (fmts.imagePNG != 0 && formatAvailable(fmts.imagePNG))
 	hasDIBV5 := formatAvailable(cfDIBV5)
 	hasDIB := formatAvailable(cfDIB)
 	hasHDrop := formatAvailable(cfHDrop)
 	if !hasPNG && !hasDIBV5 && !hasDIB && !hasHDrop {
-		return winClipSnapshot{}, false
+		return winClipSnapshot{}, clipReadNoImage
 	}
 
 	if !openClipboardWithRetry() {
-		return winClipSnapshot{}, false
+		return winClipSnapshot{}, clipReadBusy
 	}
 	defer procCloseClipboard.Call()
 
@@ -933,8 +1019,10 @@ func readWindowsClipboardImage(fmts winClipFormats) (winClipSnapshot, bool) {
 	if len(snap.pngData) == 0 && len(snap.dibV5Data) == 0 && len(snap.dibData) == 0 {
 		snap.filePaths = readClipboardHDrop()
 	}
-	ok := len(snap.pngData) > 0 || len(snap.dibV5Data) > 0 || len(snap.dibData) > 0 || len(snap.filePaths) > 0
-	return snap, ok
+	if len(snap.pngData) > 0 || len(snap.dibV5Data) > 0 || len(snap.dibData) > 0 || len(snap.filePaths) > 0 {
+		return snap, clipReadOK
+	}
+	return snap, clipReadNoImage
 }
 
 func formatAvailable(fmtID uint32) bool {

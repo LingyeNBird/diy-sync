@@ -121,8 +121,12 @@ func (c *clipboardStore) isPaused() bool {
 
 func (c *clipboardStore) setPaused(paused bool) {
 	c.mu.Lock()
+	changed := c.paused != paused
 	c.paused = paused
 	c.mu.Unlock()
+	if changed {
+		c.fireChange()
+	}
 }
 
 func (c *clipboardStore) compressSettings() (bool, int) {
@@ -286,19 +290,26 @@ func (c *clipboardStore) addDecoded(img image.Image, pngBytes []byte, origW, ori
 			continue
 		}
 		if i == 0 {
+			changed := false
 			if source != "clipboard" {
 				if selectIt && !existing.Selected {
 					if c.selectedCountLocked() < c.maxSelected {
 						existing.Selected = true
+						changed = true
 					}
 				}
-				if note != "" {
+				if note != "" && existing.Note != note {
 					existing.Note = note
+					changed = true
 				}
 				if source == "wsl" {
 					existing.Source = "wsl"
 					existing.CapturedAt = time.Now()
+					changed = true
 				}
+			}
+			if changed {
+				c.fireChange()
 			}
 			return existing.ClipboardItem, false, nil
 		}
@@ -312,6 +323,7 @@ func (c *clipboardStore) addDecoded(img image.Image, pngBytes []byte, origW, ori
 		}
 		copy(c.items[1:i+1], c.items[:i])
 		c.items[0] = existing
+		c.fireChange()
 		return existing.ClipboardItem, true, nil
 	}
 

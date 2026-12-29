@@ -7,7 +7,9 @@ import (
 	"image/color"
 	"image/jpeg"
 	"image/png"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func makeTestPNG(t *testing.T, w, h int, c color.NRGBA) []byte {
@@ -307,5 +309,63 @@ func TestEncodeDIBRoundTripAndAutoUnselect(t *testing.T) {
 	after, _, ok := st.get(it.ID)
 	if !ok || after.LastReadAt == nil || after.Selected {
 		t.Fatalf("after markRead with autoUnselect: %+v", after)
+	}
+}
+
+func TestClipboardOnChangeOnReorderAndPause(t *testing.T) {
+	st := newClipboardStore()
+	var changes atomic.Int32
+	ch := make(chan struct{}, 16)
+	st.onChange = func() {
+		changes.Add(1)
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
+	waitChange := func(label string) {
+		t.Helper()
+		select {
+		case <-ch:
+		case <-time.After(time.Second):
+			t.Fatalf("expected onChange for %s", label)
+		}
+	}
+
+	imgA := makeTestPNG(t, 4, 4, color.NRGBA{R: 10, G: 20, B: 30, A: 255})
+	imgB := makeTestPNG(t, 4, 4, color.NRGBA{R: 40, G: 50, B: 60, A: 255})
+
+	itemA, added, err := st.addImage(imgA, "clipboard", "", false)
+	if err != nil || !added {
+		t.Fatalf("add A: added=%v err=%v", added, err)
+	}
+	waitChange("add A")
+
+	if _, added, err := st.addImage(imgB, "clipboard", "", false); err != nil || !added {
+		t.Fatalf("add B: added=%v err=%v", added, err)
+	}
+	waitChange("add B")
+
+	// Re-capturing A moves it back to index 0 and must fire onChange for SSE clients.
+	moved, added, err := st.addImage(imgA, "clipboard", "", false)
+	if err != nil || !added || moved.ID != itemA.ID {
+		t.Fatalf("reorder A: id=%s added=%v err=%v", moved.ID, added, err)
+	}
+	waitChange("reorder duplicate A to front")
+
+	// Updating metadata on index 0 via upload must also fire onChange.
+	if _, _, err := st.addImage(imgA, "upload", "updated note", true); err != nil {
+		t.Fatalf("update top item via upload: %v", err)
+	}
+	waitChange("update top item metadata")
+
+	// Toggling paused state must fire onChange once per real transition.
+	st.setPaused(true)
+	waitChange("setPaused(true)")
+	beforeNoop := changes.Load()
+	st.setPaused(true)
+	time.Sleep(30 * time.Millisecond)
+	if changes.Load() != beforeNoop {
+		t.Fatalf("no-op setPaused fired onChange")
 	}
 }
